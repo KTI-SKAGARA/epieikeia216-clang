@@ -100,7 +100,8 @@ cat > "$stage/BASE_VERSION" <<EOF
 name: $NAME
 release: $DATE
 tarball: $name
-vendor: ${KTX_VENDOR:-KTI-SKAGARA}llvm_commit: ${KTX_LLVM_SHA:-unknown}
+vendor: ${KTX_VENDOR:-KTI-SKAGARA}
+llvm_commit: ${KTX_LLVM_SHA:-unknown}
 installed: $(date -I)
 EOF
 

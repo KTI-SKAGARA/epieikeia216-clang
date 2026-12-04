@@ -32,11 +32,56 @@ log "staging into $stage"
 rm -rf "$stage"
 mkdir -p "$stage/bin" "$stage/lib"
 
+# LLVM builds every tool as a symlink onto one (or two) large real binaries --
+# e.g. clang, ld.lld, llvm-ar, llvm-nm and llvm-objcopy all point at `llvm` and
+# dispatch on argv[0]. Resolving those symlinks with `cp` copies the same
+# 113 MB binary once per tool: ~1.2 GB of duplicates instead of ~113 MB.
+# So copy symlinks as symlinks, and pull in whatever real file they point at.
+
+declare -A need=()          # real basename -> true
 for t in "${TOOLS[@]}"; do
-  src=$(readlink -f "$BUILD/bin/$t" 2>/dev/null || true)
-  [[ -x "$src" ]] || { log "  skip $t (not built)"; continue; }
-  cp --preserve=mode "$src" "$stage/bin/$t"
+  src="$BUILD/bin/$t"
+  [[ -e "$src" ]] || { log "  skip $t (not built)"; continue; }
+  cp -P --preserve=mode "$src" "$stage/bin/$t"
+  if [[ -L "$src" ]]; then
+    target=$(readlink "$src")
+    # Only follow targets that live in the same bin dir; anything else is a
+    # system dependency and must not be bundled.
+    [[ "$target" != */* ]] && need["$target"]=1
+  fi
 done
+
+# Copy each distinct real binary exactly once.
+for target in "${!need[@]}"; do
+  [[ -f "$BUILD/bin/$target" && ! -L "$BUILD/bin/$target" ]] || continue
+  cp --preserve=mode "$BUILD/bin/$target" "$stage/bin/$target"
+done
+
+# build.sh:365 hard-requires these, and llvm-strip is handy for modules.
+# A silent skip here means the kernel build dies hours later with a confusing
+# "tool missing" -- fail at package time instead.
+REQUIRED=(clang ld.lld llvm-ar llvm-nm llvm-objcopy)
+missing=()
+for t in "${REQUIRED[@]}"; do
+  [[ -x "$stage/bin/$t" ]] || missing+=("$t")
+done
+if (( ${#missing[@]} )); then
+  die "required tool(s) missing from build: ${missing[*]} -- check that the ninja targets included them"
+fi
+
+# Strip. Debug info from the build is most of the size and none of it is needed
+# to run the toolchain. Only regular files: never dereference the symlink farm,
+# and never let the same real binary get stripped twice through two names.
+log "stripping"
+stripper=$(command -v llvm-strip || command -v strip || true)
+if [[ -z "$stripper" ]]; then
+  log "  no strip tool found -- tarball will be large"
+else
+  for f in "$stage"/bin/*; do
+    [[ -f "$f" && ! -L "$f" ]] || continue
+    "$stripper" --strip-unneeded "$f" 2>/dev/null || true
+  done
+fi
 
 # Shared libs, if the build produced any (Release usually links statically).
 if compgen -G "$BUILD/lib/*.so*" >/dev/null; then
@@ -55,8 +100,7 @@ cat > "$stage/BASE_VERSION" <<EOF
 name: $NAME
 release: $DATE
 tarball: $name
-vendor: ${KTX_VENDOR:-KTI-SKAGARA}
-llvm_commit: ${KTX_LLVM_SHA:-unknown}
+vendor: ${KTX_VENDOR:-KTI-SKAGARA}llvm_commit: ${KTX_LLVM_SHA:-unknown}
 installed: $(date -I)
 EOF
 

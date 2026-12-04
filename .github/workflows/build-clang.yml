@@ -38,15 +38,33 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # ubuntu-latest ships ~14 GB free. An AArch64 clang+lld Release build
-      # needs 8-12 GB. Without this step the build dies at ~90% with ENOSPC.
+      # ubuntu-latest ships ~14 GB free and an AArch64 clang+lld Release build
+      # needs 8-12 GB. Without this the build dies near the end with ENOSPC.
+      #
+      # Wipe storage first, then *verify* we didn't delete something the build
+      # actually needs -- a silently over-eager cleanup is worse than no cleanup,
+      # because it fails hours later with a confusing "command not found".
       - name: Free disk space
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android \
-                      /opt/ghc /opt/hostedtoolcache/CodeQL \
-                      /usr/local/share/boost "$AGENT_TOOLSDIRECTORY"
+                      /opt/ghc /opt/ghc-bin /usr/local/share/boost \
+                      /usr/share/swift /opt/microsoft /usr/local/lib/node_modules \
+                      /usr/local/share/chromium /opt/google /usr/local/share/edgegraph
           sudo docker image prune --all --force || true
+          sudo apt-get clean
           df -h /
+
+          echo "::group::verify required tools survived"
+          missing=0
+          for t in cmake ninja git python3 ccache gcc g++ ld.lld; do
+            if command -v "$t" >/dev/null 2>&1; then
+              printf '  ok   %-10s %s\n' "$t" "$(command -v "$t")"
+            else
+              printf '  MISS %-10s\n' "$t"; missing=$((missing+1))
+            fi
+          done
+          echo "::endgroup::"
+          [ "$missing" -eq 0 ] || { echo "cleanup removed $missing required tool(s)"; exit 1; }
 
       - name: Fetch pinned llvm-project
         run: |

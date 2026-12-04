@@ -11,6 +11,7 @@ ROOT="${KTX_ROOT:-/home/naidra/Projects/Kernel}"
 BUILD="${1:-${KTX_LLVM_BUILD:-$ROOT/llvm/llvm-build}}"
 OUT="${2:-${KTX_PREBUILT:-$ROOT/prebuilt}}"
 SLUG="${KTX_SLUG:-toolchain-name}"
+NAME="${KTX_NAME:-TOOLCHAIN_NAME}"
 VER="${KTX_LLVM_VER:-24.0.0}"
 DATE="${KTX_DATE:-$(date +%Y%m%d)}"
 
@@ -51,8 +52,9 @@ cp -a "$resdir" "$stage/lib/clang/"
 
 # Provenance, and keep the layout build.sh expects.
 cat > "$stage/BASE_VERSION" <<EOF
+name: $NAME
 release: $DATE
-name: $name
+tarball: $name
 vendor: ${KTX_VENDOR:-KTI-SKAGARA}
 llvm_commit: ${KTX_LLVM_SHA:-unknown}
 installed: $(date -I)

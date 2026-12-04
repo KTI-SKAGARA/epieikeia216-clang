@@ -31,7 +31,7 @@ jobs:
     env:
       LLVM_SHA: bb87bbedb513c7cc9f3a8c058adc00154181cca1
       LLVM_VER: 24.0.0
-      KTX_VENDOR: KTI-SKAGARA
+      KTX_VENDOR: "EpieiKeia216 "
       KTX_TARGETS: AArch64
       KTX_JOBS: "4"
 
@@ -113,7 +113,8 @@ jobs:
         id: pkg
         if: github.event_name == 'push' || inputs.package
         env:
-          KTX_SLUG: ${{ github.event.repository.name }}
+          KTX_NAME: ${{ vars.KTX_NAME || 'TOOLCHAIN_NAME' }}
+          KTX_SLUG: ${{ vars.KTX_SLUG || 'toolchain-name' }}
           KTX_LLVM_SHA: ${{ env.LLVM_SHA }}
         run: |
           bash scripts/package.sh "$PWD/llvm-build" "$PWD/dist"

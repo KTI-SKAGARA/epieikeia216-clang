@@ -5,14 +5,18 @@
 # Everything repo-specific lives here. Rename the toolchain by editing the
 # four variables below -- nothing else needs to change.
 #
-#   NAME        display name used in release tags/asset filenames
-#   VENDOR      string baked into `clang --version` (must match build.sh guard)
-#   SLUG        lowercase, used for directories and the repo name
+#   NAME        human-readable label (release title, README). Never enters the binary.
+#   VENDOR      baked into `clang --version` via -DCLANG_VENDOR. This is the
+#               string people actually see. LLVM concatenates it directly onto
+#               "clang", so a TRAILING SPACE IS REQUIRED:  "EpieiKeia216 "
+#               -> "EpieiKeia216 clang version 24.0.0 (...)"
+#               Without the space you get "EpieiKeia216clang version".
+#   SLUG        lowercase, filenames only: <slug>-clang-<ver>-<date>.tar.gz
 #   LLVM_SHA    pinned llvm-project commit (same one Greenforce Clang 24 uses)
 
-set -gx KTX_NAME   "TOOLCHAIN_NAME"
-set -gx KTX_VENDOR "KTI-SKAGARA"
-set -gx KTX_SLUG   "toolchain-name"
+set -gx KTX_NAME   "EpieiKeia216"
+set -gx KTX_VENDOR "EpieiKeia216 "
+set -gx KTX_SLUG   "epieikeia216"
 set -gx KTX_LLVM_SHA "bb87bbedb513c7cc9f3a8c058adc00154181cca1"
 set -gx KTX_LLVM_VER "24.0.0"
 set -gx KTX_TARGETS  "AArch64"

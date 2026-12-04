@@ -1,4 +1,4 @@
-# TOOLCHAIN_NAME
+# EpieiKeia216
 
 Clang built from a pinned [llvm-project](https://github.com/llvm/llvm-project)
 commit for the KTI-SKAGARA kernel trees:
@@ -16,7 +16,7 @@ commit for the KTI-SKAGARA kernel trees:
 | llvm-project commit | `bb87bbedb513c7cc9f3a8c058adc00154181cca1` |
 | clang version | 24.0.0 |
 | targets built | `AArch64` |
-| vendor string | `KTI-SKAGARA` |
+| vendor string | `EpieiKeia216 ` |
 
 The commit is the same one Greenforce Clang 24.0.0 (20261024) uses — a known-good
 starting point for these trees, not a random `main` snapshot.
@@ -80,3 +80,19 @@ Drop `*.patch` files in `patches/`. Both the local script and CI apply them
 with `git apply`, skipping any that are already applied. Keep a note in the
 commit message saying what each patch changes and why — the kernel trees'
 `CHANGELOG.md` convention applies here too.
+
+## Naming
+
+| variable | visible where | value |
+|---|---|---|
+| `KTX_NAME` | README, release title | `EpieiKeia216` |
+| `KTX_VENDOR` | `clang --version` banner | `EpieiKeia216 ` (trailing space required) |
+| `KTX_SLUG` | tarball filename | `epieikeia216` |
+
+Release asset: `epieikeia216-clang-24.0.0-<date>.tar.gz`.
+
+LLVM concatenates the vendor string directly onto `clang`
+(`clang/lib/Basic/Version.cpp:103`), so the space is not cosmetic — without it
+the banner reads `EpieiKeia216clang version`.
+
+Not affiliated with HoYoverse; the name is an homage.

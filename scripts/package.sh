@@ -28,6 +28,15 @@ die() { printf '\033[1;31merror:\033[0m %s\n' "$*" >&2; exit 1; }
 TOOLS=(clang clang++ ld.lld llvm-ar llvm-nm llvm-objcopy llvm-objdump
        llvm-strip llvm-readelf llvm-size clang-cpp)
 
+# A tool listed here that ninja never built is a silent hole: the skip is
+# logged, the package succeeds, and the gap only shows up when a kernel script
+# calls it. Warn loudly, then let REQUIRED below decide what is fatal.
+absent=()
+for t in "${TOOLS[@]}"; do
+  [[ -e "$BUILD/bin/$t" ]] || absent+=("$t")
+done
+(( ${#absent[@]} )) && log "  not in this build: ${absent[*]}"
+
 log "staging into $stage"
 rm -rf "$stage"
 mkdir -p "$stage/bin" "$stage/lib"

@@ -8,9 +8,10 @@ $ clang --version
 EpieiKeia216 clang version 24.0.0 (https://github.com/llvm/llvm-project bb87bbedb5...)
 ```
 
-Only the AArch64 backend is built. Kernel host programs use the host `gcc`, so
-the X86 backend would just double build time and disk use. ClangIR is off, which
-also keeps MLIR out of the build.
+Only the AArch64 backend is built, and `aarch64-linux-gnu` is the default target
+triple. Kernel host programs use the host `gcc`, so the X86 backend would just
+double build time and disk use. ClangIR is off, which also keeps MLIR out of the
+build.
 
 ## Install
 

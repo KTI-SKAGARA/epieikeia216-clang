@@ -1,87 +1,56 @@
 # EpieiKeia216
 
-Clang built from a pinned [llvm-project](https://github.com/llvm/llvm-project)
-commit, for the KTI-SKAGARA Android kernel trees.
+Clang 24, built from a pinned [llvm-project](https://github.com/llvm/llvm-project)
+commit `bb87bbedb5`, for KTI-SKAGARA's Android kernels (arm64, 4.14 and 4.19).
 
 ```
 $ clang --version
 EpieiKeia216 clang version 24.0.0 (https://github.com/llvm/llvm-project bb87bbedb5...)
 ```
 
-## Supported trees
+Only the AArch64 backend is built. Kernel host programs use the host `gcc`, so
+the X86 backend would just double build time and disk use. ClangIR is off, which
+also keeps MLIR out of the build.
 
-| tree | kernel | ROM |
-|---|---|---|
-| `android_kernel_xiaomi_selene` | 4.14.357 | MIUI 12.5.20 / Android 11 |
-| `android_kernel_xiaomi_selene_port_rom` | 4.14.357 | ColorOS 16 port |
-| `android_kernel_xiaomi_mt6768-k419` | 4.19.325 | EsTehAnget |
-
-The pinned commit is the one Greenforce Clang 24.0.0 (20261024) builds from — a
-known-good baseline for these trees, not a snapshot of `main`.
-
-## Using a release
-
-Grab the latest asset and extract it next to your kernels:
+## Install
 
 ```bash
 tar -xf epieikeia216-clang-24.0.0-<date>.tar.gz -C toolchains/
 ```
 
-Point the kernel build at it:
+The `bin/` directory needs to be on `PATH`. It contains `clang`, `ld.lld`,
+`llvm-ar`, `llvm-nm`, `llvm-objcopy` and friends, sharing LLVM's usual symlink
+layout — a single `llvm` binary dispatching on `argv[0]`, so the tarball is ~40 MB
+rather than ~1 GB.
+
+To build a kernel with it:
 
 ```bash
-ln -sfn ../../toolchains/epieikeia216-clang-24.0.0-<date> \
-        android_kernel_xiaomi_mt6768-k419/greenforce-clang
+make O=out ARCH=arm64 CC=clang LLVM=1 LLVM_IAS=1 LD=ld.lld AR=llvm-ar NM=llvm-nm
 ```
 
-`build.sh` needs `bin/clang`, `ld.lld`, `llvm-ar`, `llvm-nm` and `llvm-objcopy`,
-and checks that the banner says `clang version 24`.
-
-## Building it yourself
+## Build from source
 
 ```bash
 bash scripts/build-clang.sh     # fetch, patch, configure, compile
 bash scripts/package.sh         # strip, tar, sha256
 ```
 
-Sources stage to `llvm/llvm-project`, objects to `llvm/llvm-build`, and the
-tarball lands in `prebuilt/`. All of that is overridable through the `KTX_*`
-variables in `_ci/env.sh` or the environment.
+Sources go to `llvm/llvm-project`, objects to `llvm/llvm-build`, the tarball to
+`prebuilt/`. Override via `KTX_*` variables in `_ci/env.sh` or the environment.
 
-A clean build takes a few hours on four cores. ccache is on, so rebuilds after a
-patch are much faster.
+A clean build is a few hours on four cores; ccache is on, so rebuilds after a
+patch are much faster. CI does the same thing in
+`.github/workflows/build-clang.yml` and publishes the tarball as a release asset.
 
-Only the AArch64 backend is compiled — kernel host programs are built by the host
-`gcc`, so X86 is never used, and leaving it out roughly halves build time and disk
-use. ClangIR is disabled: it pulls in MLIR as a dependency, which roughly
-quadruples the build and does not compile cleanly with a `gcc` 15 host.
+## Patching
 
-## CI
+Drop `*.patch` files in `patches/`. Local builds and CI both apply them with
+`git apply` and skip any that are already applied. Say what a patch changes and
+why in the commit message.
 
-`.github/workflows/build-clang.yml` builds and publishes a release. It only runs
-on `workflow_dispatch` or a `v*` tag, never on pushes — a cold build is about 90
-minutes of runner time.
-
-Two runner limits shape the workflow:
-
-**Disk.** `ubuntu-latest` starts with ~14 GB free and the build needs 8–12 GB. The
-first step wipes preinstalled SDKs, toolchains and package caches, then checks
-that the handful of tools the build actually needs are still present. (It
-rejects `ccache` and `ld.lld` on purpose: one is installed by a later step, the
-other is what we're building.)
-
-**Artifact storage.** A free organization gets 500 MB of artifact storage shared
-with Packages, so the tarball is published as a release asset instead (2 GiB per
-file).
-
-ccache is keyed on the pinned commit. The first run is cold; patching one backend
-file afterwards takes 10–20 minutes.
-
-## Patching LLVM
-
-Drop `*.patch` files in `patches/`. Both the local script and CI apply them with
-`git apply`, skipping any that are already applied. Record why a patch exists in
-the commit message.
+The flags live in one place (`scripts/build-clang.sh` and the workflow's
+Configure step); keep the two in sync.
 
 ## Naming
 
@@ -91,18 +60,15 @@ the commit message.
 | `KTX_VENDOR` | `clang --version` banner | `EpieiKeia216 ` |
 | `KTX_SLUG` | tarball filename | `epieikeia216` |
 
-The trailing space in the vendor string is required: LLVM concatenates it
+The trailing space in the vendor string is required — LLVM concatenates it
 directly onto `clang` (`clang/lib/Basic/Version.cpp:103`), so without it the
 banner reads `EpieiKeia216clang version`.
 
-The name comes from Castorice's realname in *Honkai: Star Rail* — `EpieiKeia216`,
-from the Greek *epieikeia*: the correction of a law that is too general for the
-case in front of it. A reasonable description of what it takes to build a 4.14
-kernel with a 2026 compiler.
-
+`EpieiKeia216` is Castorice's realname in *Honkai: Star Rail*, from the Greek
+*epieikeia*: the correction of a law too general for the case in front of it.
 Not affiliated with HoYoverse.
 
 ## License
 
-LLVM and Clang are Apache-2.0 with the LLVM exception. Anything under `patches/`
-carries the license of its upstream source.
+LLVM and Clang are Apache-2.0 with the LLVM exception. Patches carry the license
+of their upstream source.

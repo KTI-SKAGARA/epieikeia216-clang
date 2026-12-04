@@ -30,6 +30,7 @@ jobs:
     timeout-minutes: 350          # hard ceiling is 360; leave headroom
     env:
       LLVM_SHA: bb87bbedb513c7cc9f3a8c058adc00154181cca1
+      KTX_LLVM_SHA: bb87bbedb513c7cc9f3a8c058adc00154181cca1
       LLVM_VER: 24.0.0
       KTX_VENDOR: "EpieiKeia216 "
       KTX_TARGETS: AArch64
@@ -133,7 +134,7 @@ jobs:
         env:
           KTX_NAME: ${{ vars.KTX_NAME || 'TOOLCHAIN_NAME' }}
           KTX_SLUG: ${{ vars.KTX_SLUG || 'toolchain-name' }}
-          KTX_LLVM_SHA: ${{ env.LLVM_SHA }}
+          KTX_LLVM_SHA: ${{ env.KTX_LLVM_SHA }}
         run: |
           bash scripts/package.sh "$PWD/llvm-build" "$PWD/dist"
           echo "sha=$(cat dist/*.sha256 | awk '{print $1}')" >> "$GITHUB_OUTPUT"
@@ -146,10 +147,14 @@ jobs:
           INPUT_TAG: ${{ inputs.tag }}
         run: |
           tag="${INPUT_TAG:-$(git describe --tags --always)}"
+          notes=$(cat <<EOF
+          Custom LLVM ${LLVM_VER} for the KTI-SKAGARA kernel trees.
+          Pinned llvm-project commit: \`$LLVM_SHA\`.
+          Built targets: \`$KTX_TARGETS\`.
+          SHA256: \`${{ steps.pkg.outputs.sha }}\`
+          EOF
+          )
           gh release create "$tag" dist/*.tar.gz dist/SHA256SUMS \
             --title "$tag" \
-            --notes "Custom LLVM ${LLVM_VER} for the KTI-SKAGARA kernel trees.
-Pinned llvm-project commit: \`$LLVM_SHA\`.
-Built targets: \`$KTX_TARGETS\`.
-SHA256: \`${{ steps.pkg.outputs.sha }}\`" \
+            --notes "$notes" \
             --generate-notes

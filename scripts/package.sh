@@ -66,6 +66,20 @@ for target in "${!need[@]}"; do
   cp --preserve=mode "$BUILD/bin/$target" "$stage/bin/$target"
 done
 
+# Some tool names exist only as symlinks created by `ninja install`, never in
+# the build tree: llvm-readelf and llvm-size are alt-entries onto llvm-objdump
+# / llvm-readobj, wired up by LLVM_INSTALL_BINUTILS_SYMLINKS at install time.
+# Kernel builds (and kernel-ci-kit) call them by name, so recreate the links.
+declare -A ALT=( [llvm-readelf]=llvm-readobj [llvm-size]=llvm-objdump
+                 [llvm-strip]=llvm-objcopy )
+for alt in "${!ALT[@]}"; do
+  [[ -e "$stage/bin/$alt" ]] && continue
+  real="${ALT[$alt]}"
+  [[ -e "$stage/bin/$real" ]] || { log "  cannot alias $alt: $real missing"; continue; }
+  ln -sf "$real" "$stage/bin/$alt"
+  log "  aliased $alt -> $real"
+done
+
 # build.sh:365 hard-requires these, and llvm-strip is handy for modules.
 # A silent skip here means the kernel build dies hours later with a confusing
 # "tool missing" -- fail at package time instead.

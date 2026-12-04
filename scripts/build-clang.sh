@@ -52,6 +52,7 @@ log "configuring (targets=$TARGETS, jobs=$JOBS)"
 cmake -G Ninja -S "$SRC/llvm" -B "$BUILD" \
   -DCMAKE_BUILD_TYPE=Release \
   -DLLVM_ENABLE_PROJECTS="clang;lld" \
+  -DCLANG_ENABLE_CIR=OFF \
   -DLLVM_TARGETS_TO_BUILD="$TARGETS" \
   -DLLVM_ENABLE_ASSERTIONS=OFF \
   -DLLVM_INCLUDE_TESTS=OFF \

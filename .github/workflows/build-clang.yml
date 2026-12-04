@@ -104,6 +104,7 @@ jobs:
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DLLVM_ENABLE_PROJECTS="clang;lld" \
+            -DCLANG_ENABLE_CIR=OFF \
             -DLLVM_TARGETS_TO_BUILD="$KTX_TARGETS" \
             -DLLVM_ENABLE_ASSERTIONS=OFF \
             -DLLVM_INCLUDE_TESTS=OFF \

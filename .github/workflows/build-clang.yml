@@ -141,7 +141,12 @@ jobs:
           KTX_LLVM_SHA: ${{ env.KTX_LLVM_SHA }}
         run: |
           bash scripts/package.sh "$PWD/llvm-build" "$PWD/dist"
-          echo "sha=$(cat dist/*.sha256 | awk '{print $1}')" >> "$GITHUB_OUTPUT"
+          # Two assets: the dated one nobody can guess, and <slug>-clang-latest,
+          # which consumers reference through /releases/latest/download/ so
+          # they never pin a date.
+          sha=$(awk 'NR==1{print $1}' dist/SHA256SUMS)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "alias=$(basename dist/*-latest.tar.gz)" >> "$GITHUB_OUTPUT"
           ls -lh dist/
 
       - name: Release

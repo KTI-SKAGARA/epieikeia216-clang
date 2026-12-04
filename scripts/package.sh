@@ -141,7 +141,18 @@ rm -rf "$OUT/.stage"
 log "hashing"
 sha=$(sha256sum "$OUT/$name.tar.gz" | awk '{print $1}')
 printf '%s  %s\n' "$sha" "$name.tar.gz" > "$OUT/$name.tar.gz.sha256"
-printf '%s  %s\n' "$sha" "$name.tar.gz" >> "$OUT/SHA256SUMS"
+
+# Stable alias so consumers never pin a date: /releases/latest/download/${alias}
+# keeps working across releases. Same bytes, second name, one checksum file
+# listing both so integrity still works without a moving target.
+alias="${SLUG}-clang-latest.tar.gz"
+cp -f "$OUT/$name.tar.gz" "$OUT/$alias"
+
+{
+  printf '%s  %s\n' "$sha" "$name.tar.gz"
+  printf '%s  %s\n' "$sha" "$alias"
+} > "$OUT/SHA256SUMS"
 
 log "wrote $OUT/$name.tar.gz ($(du -h "$OUT/$name.tar.gz" | cut -f1))"
+log "alias $OUT/$alias"
 echo "$sha  $name.tar.gz"

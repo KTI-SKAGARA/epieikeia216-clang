@@ -57,7 +57,9 @@ jobs:
 
           echo "::group::verify required tools survived"
           missing=0
-          for t in cmake ninja git python3 ccache gcc g++ ld.lld; do
+          # Only check what is preinstalled AND used. ccache is installed by the
+          # ccache action later, and ld.lld is one of the things we build here.
+          for t in cmake ninja git python3 gcc g++ tar xz; do
             if command -v "$t" >/dev/null 2>&1; then
               printf '  ok   %-10s %s\n' "$t" "$(command -v "$t")"
             else

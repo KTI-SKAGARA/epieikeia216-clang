@@ -1,0 +1,383 @@
+name: build-pgo
+
+# PGO toolchain build. Three jobs, because the profile has to come from a real
+# kernel compile and no single job may run longer than 360 minutes:
+#
+#   instrumented  clang built with -fprofile-generate      -> artifact
+#   profile       that clang compiles a kernel             -> clang.profdata
+#   final         clang + lld rebuilt with the profile     -> release
+#
+# The profile job deliberately compiles the kernel *without* LTO: with ThinLTO
+# clang only emits bitcode and the optimizer runs inside lld, so a non-LTO run
+# exercises the full backend pipeline and needs no lld in the instrumented
+# toolchain. Any kernel source tarball works; the port_rom/selene tree gives
+# the best profile, the kernel.org fallback just keeps the workflow runnable.
+#
+# Stage 1 must use the distro clang: -fprofile-generate links
+# libclang_rt.profile, and the AArch64-only release tarballs do not ship
+# compiler-rt.
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Package and publish a release"
+        type: boolean
+        default: true
+      tag:
+        description: "Release tag (default: v24.0.0-pgo-<date>)"
+        type: string
+        required: false
+      kernel_tarball:
+        description: "Kernel source .tar.xz URL used to collect the profile"
+        type: string
+        required: false
+      kernel_defconfig:
+        description: "arm64 defconfig (auto: selene_defconfig, else defconfig)"
+        type: string
+        required: false
+  push:
+    tags: ["v*-pgo"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-pgo-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  LLVM_SHA: bb87bbedb513c7cc9f3a8c058adc00154181cca1
+  KTX_LLVM_SHA: bb87bbedb513c7cc9f3a8c058adc00154181cca1
+  LLVM_VER: 24.0.0
+  KTX_VENDOR: "EpieiKeia216 "
+  KTX_TARGETS: AArch64
+  KTX_JOBS: "4"
+  # -march=x86-64-v3 is Haswell+ (AVX2), which covers the i5-7200U target and
+  # every GitHub runner. -mtune is pinned to skylake instead of native so the
+  # result is not tuned for whatever CPU the runner happens to use.
+  HOSTFLAGS: "-march=x86-64-v3 -mtune=skylake"
+
+jobs:
+  instrumented:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android \
+                      /opt/ghc /opt/ghc-bin /usr/local/share/boost \
+                      /usr/share/swift /opt/microsoft /usr/local/lib/node_modules \
+                      /usr/local/share/chromium /opt/google /usr/local/share/edgegraph
+          sudo docker image prune --all --force || true
+          sudo apt-get clean
+          df -h /
+
+      - name: Host clang with a profile runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld
+          rt="$(clang -print-resource-dir)/lib/linux/libclang_rt.profile-x86_64.a"
+          if [ ! -f "$rt" ]; then
+            sudo apt-get install -y "libclang-rt-$(clang -dumpversion | cut -d. -f1)-dev"
+          fi
+          test -f "$rt" || { echo "no libclang_rt.profile in $(clang -print-resource-dir)"; exit 1; }
+          clang --version | head -1
+
+      - name: Fetch pinned llvm-project
+        run: |
+          git init -q llvm-src
+          git -C llvm-src remote add origin https://github.com/llvm/llvm-project.git
+          git -C llvm-src fetch --depth 1 origin "$LLVM_SHA"
+          git -C llvm-src checkout -q FETCH_HEAD
+          actual=$(git -C llvm-src rev-parse HEAD)
+          [ "$actual" = "$LLVM_SHA" ] || { echo "SHA mismatch: $actual"; exit 1; }
+
+      - name: ccache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: pgo-instr-${{ env.LLVM_SHA }}
+          max-size: 2G
+          variant: ccache
+
+      - name: Apply patches
+        run: |
+          shopt -s nullglob
+          for p in patches/*.patch; do
+            echo "::group::$(basename "$p")"
+            git -C llvm-src apply --check "$PWD/$p" && git -C llvm-src apply "$PWD/$p" \
+              || echo "skipped (already applied or conflict)"
+            echo "::endgroup::"
+          done
+
+      - name: Configure instrumented clang
+        run: |
+          cmake -G Ninja -S llvm-src/llvm -B llvm-build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=clang \
+            -DCMAKE_CXX_COMPILER=clang++ \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DLLVM_USE_LINKER=lld \
+            -DLLVM_ENABLE_PROJECTS="clang;lld" \
+            -DCLANG_ENABLE_CIR=OFF \
+            -DLLVM_DEFAULT_TARGET_TRIPLE=aarch64-linux-gnu \
+            -DLLVM_TARGETS_TO_BUILD="$KTX_TARGETS" \
+            -DLLVM_ENABLE_ASSERTIONS=OFF \
+            -DLLVM_INCLUDE_TESTS=OFF \
+            -DLLVM_INCLUDE_EXAMPLES=OFF \
+            -DLLVM_INCLUDE_BENCHMARKS=OFF \
+            -DLLVM_INCLUDE_DOCS=OFF \
+            -DLLVM_ENABLE_BINDINGS=OFF \
+            -DLLVM_ENABLE_TERMINFO=OFF \
+            -DLLVM_ENABLE_ZSTD=OFF \
+            -DCLANG_ENABLE_STATIC_ANALYZER=OFF \
+            -DCLANG_ENABLE_ARCMT=OFF \
+            -DCLANG_VENDOR="$KTX_VENDOR" \
+            -DLLVM_INSTALL_UTILS=OFF \
+            -DLLVM_BUILD_INSTRUMENTED=IR \
+            -DLLVM_PROFILE_DATA_DIR="$PWD/profiles/raw" \
+            -DLLVM_ENABLE_LTO=OFF \
+            -DCMAKE_C_FLAGS="$HOSTFLAGS" \
+            -DCMAKE_CXX_FLAGS="$HOSTFLAGS"
+
+      - name: Build
+        run: |
+          mkdir -p profiles/raw
+          ninja -C llvm-build -j"$KTX_JOBS" clang lld llvm-profdata
+          ./llvm-build/bin/clang --version | head -3
+          df -h /
+
+      # Only real files are uploaded: actions/upload-artifact dereferences
+      # symlinks, so the clang -> clang-24 alias would become a second 220 MB
+      # copy. Consumers call bin/clang-24 directly, which the driver treats
+      # exactly like bin/clang.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: instrumented-clang
+          retention-days: 2
+          if-no-files-found: error
+          path: |
+            llvm-build/bin/clang-24
+            llvm-build/bin/lld
+            llvm-build/bin/llvm-profdata
+            llvm-build/lib/clang
+
+  profile:
+    needs: instrumented
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      KERNEL_URL: ${{ inputs.kernel_tarball || vars.KERNEL_TARBALL_URL || 'https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.12.120.tar.xz' }}
+      KERNEL_DEFCONFIG: ${{ inputs.kernel_defconfig }}
+      PROFILE_DIR: ${{ github.workspace }}/profiles/raw
+    steps:
+      - name: Kernel build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison flex libssl-dev libelf-dev dwarves \
+                                  binutils-aarch64-linux-gnu gcc-aarch64-linux-gnu xz-utils
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: instrumented-clang
+          path: iclang
+
+      - name: Fetch kernel source
+        run: |
+          echo "kernel: $KERNEL_URL"
+          curl -fL --retry 3 -o kernel.tar.xz "$KERNEL_URL"
+          top=$(tar -tf kernel.tar.xz | head -1 | cut -d/ -f1)
+          tar -xf kernel.tar.xz
+          echo "KERNEL_DIR=$PWD/$top" >> "$GITHUB_ENV"
+          rm -f kernel.tar.xz
+
+      - name: Compile kernel with the instrumented clang
+        run: |
+          cd "$KERNEL_DIR"
+          chmod +x "$GITHUB_WORKSPACE"/iclang/bin/*
+          CC="$GITHUB_WORKSPACE/iclang/bin/clang-24"
+          "$CC" --version | head -3
+          cfg="${KERNEL_DEFCONFIG:-}"
+          if [ -z "$cfg" ]; then
+            if [ -f arch/arm64/configs/selene_defconfig ]; then cfg=selene_defconfig; else cfg=defconfig; fi
+          fi
+          echo "defconfig: $cfg"
+          make ARCH=arm64 CC="$CC" HOSTCC=gcc CROSS_COMPILE=aarch64-linux-gnu- "$cfg"
+
+          # No LTO: full backend pipeline in clang, no lld needed here.
+          if grep -q '^CONFIG_LTO_CLANG=y' .config; then
+            ./scripts/config --file .config -d LTO_CLANG -d THINLTO -e LTO_NONE
+            make ARCH=arm64 CC="$CC" HOSTCC=gcc CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+          fi
+
+          mkdir -p "$PROFILE_DIR"
+          LLVM_PROFILE_FILE="$PROFILE_DIR/default_%m.profraw" \
+            make ARCH=arm64 CC="$CC" HOSTCC=gcc CROSS_COMPILE=aarch64-linux-gnu- -j"$KTX_JOBS"
+
+          n=$(find "$PROFILE_DIR" -name '*.profraw' | wc -l)
+          echo "raw profiles: $n"
+          [ "$n" -gt 0 ] || { echo "instrumented clang produced no profile"; exit 1; }
+
+      - name: Merge profile
+        run: |
+          mkdir -p profdata
+          LLVM_PROFILE_FILE=/dev/null "$GITHUB_WORKSPACE"/iclang/bin/llvm-profdata \
+            merge -output=profdata/clang.profdata "$PROFILE_DIR"
+          ls -lh profdata/clang.profdata
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clang-profdata
+          retention-days: 2
+          if-no-files-found: error
+          path: profdata/clang.profdata
+
+  final:
+    needs: profile
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      # Stage-1's clang/lld are instrumented: without this every invocation
+      # would drop a default_*.profraw into the build directory.
+      LLVM_PROFILE_FILE: /dev/null
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android \
+                      /opt/ghc /opt/ghc-bin /usr/local/share/boost \
+                      /usr/share/swift /opt/microsoft /usr/local/lib/node_modules \
+                      /usr/local/share/chromium /opt/google /usr/local/share/edgegraph
+          sudo docker image prune --all --force || true
+          sudo apt-get clean
+          df -h /
+
+      - name: Fetch pinned llvm-project
+        run: |
+          git init -q llvm-src
+          git -C llvm-src remote add origin https://github.com/llvm/llvm-project.git
+          git -C llvm-src fetch --depth 1 origin "$LLVM_SHA"
+          git -C llvm-src checkout -q FETCH_HEAD
+          actual=$(git -C llvm-src rev-parse HEAD)
+          [ "$actual" = "$LLVM_SHA" ] || { echo "SHA mismatch: $actual"; exit 1; }
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: clang-profdata
+          path: profdata
+
+      # The stage-1 compiler again, this time as the host compiler for
+      # the PGO build. The pinned prebuilt clangs are AArch64-only tarballs
+      # with no compiler-rt, and apt clang-18 cannot read a clang-24 profile,
+      # so the only consistent host compiler is our own stage-1 clang.
+      - uses: actions/download-artifact@v4
+        with:
+          name: instrumented-clang
+          path: iclang
+
+      - name: Prepare host toolchain
+        run: |
+          chmod +x iclang/bin/*
+          ln -sf lld iclang/bin/ld.lld
+          echo "$PWD/iclang/bin" >> "$GITHUB_PATH"
+          iclang/bin/clang-24 --version | head -3
+          iclang/bin/ld.lld --version
+
+      - name: ccache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          # The profile is part of the key: -fprofile-instr-use=<path> alone
+          # would let a changed profile reuse stale objects.
+          key: pgo-final-${{ env.LLVM_SHA }}-${{ hashFiles('profdata/clang.profdata') }}
+          max-size: 2G
+          variant: ccache
+
+      - name: Apply patches
+        run: |
+          shopt -s nullglob
+          for p in patches/*.patch; do
+            echo "::group::$(basename "$p")"
+            git -C llvm-src apply --check "$PWD/$p" && git -C llvm-src apply "$PWD/$p" \
+              || echo "skipped (already applied or conflict)"
+            echo "::endgroup::"
+          done
+
+      - name: Configure PGO clang
+        run: |
+          test -s profdata/clang.profdata || { echo "profile missing"; exit 1; }
+          cmake -G Ninja -S llvm-src/llvm -B llvm-build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER="$PWD/iclang/bin/clang-24" \
+            -DCMAKE_CXX_COMPILER="$PWD/iclang/bin/clang-24" \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DLLVM_USE_LINKER=lld \
+            -DLLVM_ENABLE_PROJECTS="clang;lld" \
+            -DCLANG_ENABLE_CIR=OFF \
+            -DLLVM_DEFAULT_TARGET_TRIPLE=aarch64-linux-gnu \
+            -DLLVM_TARGETS_TO_BUILD="$KTX_TARGETS" \
+            -DLLVM_ENABLE_ASSERTIONS=OFF \
+            -DLLVM_INCLUDE_TESTS=OFF \
+            -DLLVM_INCLUDE_EXAMPLES=OFF \
+            -DLLVM_INCLUDE_BENCHMARKS=OFF \
+            -DLLVM_INCLUDE_DOCS=OFF \
+            -DLLVM_ENABLE_BINDINGS=OFF \
+            -DLLVM_ENABLE_TERMINFO=OFF \
+            -DLLVM_ENABLE_ZSTD=OFF \
+            -DCLANG_ENABLE_STATIC_ANALYZER=OFF \
+            -DCLANG_ENABLE_ARCMT=OFF \
+            -DCLANG_VENDOR="$KTX_VENDOR" \
+            -DLLVM_INSTALL_UTILS=OFF \
+            -DLLVM_PROFDATA_FILE="$PWD/profdata/clang.profdata" \
+            -DLLVM_ENABLE_LTO=Thin \
+            -DLLVM_PARALLEL_LINK_JOBS=1 \
+            -DCMAKE_C_FLAGS="$HOSTFLAGS" \
+            -DCMAKE_CXX_FLAGS="$HOSTFLAGS"
+
+      - name: Build
+        run: |
+          ninja -C llvm-build -j"$KTX_JOBS" clang lld llvm-ar llvm-nm \
+                llvm-objcopy llvm-strip llvm-objdump llvm-readobj llvm-size
+          ./llvm-build/bin/clang --version | head -3
+          ./llvm-build/bin/ld.lld --version
+          df -h /
+
+      - name: Package
+        id: pkg
+        if: github.event_name == 'push' || inputs.publish
+        env:
+          KTX_NAME: "EpieiKeia216 PGO"
+          KTX_SLUG: epieikeia216-pgo
+          KTX_LLVM_SHA: ${{ env.KTX_LLVM_SHA }}
+        run: |
+          bash scripts/package.sh "$PWD/llvm-build" "$PWD/dist"
+          sha=$(awk 'NR==1{print $1}' dist/SHA256SUMS)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          ls -lh dist/
+
+      - name: Release
+        if: github.event_name == 'push' || inputs.publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            tag="$GITHUB_REF_NAME"
+          else
+            tag="${INPUT_TAG:-v${LLVM_VER}-pgo-$(date +%Y%m%d)}"
+          fi
+          notes=$(cat <<EOF
+          PGO + ThinLTO build of EpieiKeia216 clang ${LLVM_VER}.
+          Pinned llvm-project commit: \`$LLVM_SHA\`.
+          Profile collected from a real arm64 kernel compile.
+          Host tuning: \`$HOSTFLAGS\`.
+          SHA256: \`${{ steps.pkg.outputs.sha }}\`
+          EOF
+          )
+          gh release create "$tag" dist/*.tar.gz dist/SHA256SUMS \
+            --title "$tag" \
+            --notes "$notes" \
+            --generate-notes

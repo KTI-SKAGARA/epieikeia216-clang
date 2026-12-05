@@ -44,6 +44,64 @@ A clean build is a few hours on four cores; ccache is on, so rebuilds after a
 patch are much faster. CI does the same thing in
 `.github/workflows/build-clang.yml` and publishes the tarball as a release asset.
 
+## PGO build (the fast one)
+
+`scripts/build-pgo.sh` produces a second, faster toolchain from the same commit:
+
+```bash
+bash scripts/build-pgo.sh          # all stages, resumable
+bash scripts/build-pgo.sh 1        # only the instrumented clang
+bash scripts/build-pgo.sh profile  # only the kernel-profile run
+bash scripts/build-pgo.sh 2        # only the final PGO toolchain
+```
+
+It is a three-stage build:
+
+| stage | what | output |
+|---|---|---|
+| 1 | clang compiled with `-fprofile-generate` | `llvm/pgo-instr` |
+| 2 | the same kernel tree compiled with it (`selene_defconfig`) | `llvm/pgo-profiles/clang.profdata` |
+| 3 | clang rebuilt with that profile + ThinLTO + `-march=x86-64-v3` | `llvm/pgo-final` |
+
+Stage 1 must be built with the **distro clang** (`/usr/bin/clang`), not the
+pinned toolchain: `-fprofile-generate` links `libclang_rt.profile`, and the
+AArch64-only prebuilts do not ship compiler-rt. Stage 3 links no runtime, so it
+uses the pinned clang 24 for the final codegen. ccache is off for both LLVM
+builds so the kernel ccache is not evicted.
+
+`-march=x86-64-v3` is the widest ISA every Haswell+ host can run; change it in
+`HOSTFLAGS` if the toolchain is meant for something older. A full run is
+roughly 2× the time of a normal build (the instrumented kernel compile is the
+slow part), and it is resumable stage by stage.
+
+Package it with a distinct slug so both toolchains can coexist:
+
+```bash
+KTX_ROOT=$PWD KTX_LLVM_BUILD=$PWD/llvm/pgo-final KTX_NAME="EpieiKeia216 " \
+KTX_SLUG=epieikeia216-pgo bash scripts/package.sh llvm/pgo-final prebuilt
+```
+
+### PGO in CI
+
+`.github/workflows/build-pgo.yml` runs the same three stages as three jobs
+(`instrumented` → `profile` → `final`), because a single job would blow the
+360-minute limit:
+
+- **instrumented** builds clang **and lld** with `-fprofile-generate`, using
+  the runner's distro clang for the profile runtime. Both are uploaded.
+- **profile** compiles a kernel tarball (default: vanilla 6.12) with that
+  instrumented clang, then merges the raw profiles with its `llvm-profdata`.
+- **final** rebuilds clang + lld with the profile and ThinLTO. The host
+  compiler here is the *stage-1 binary again*: the pinned prebuilts are
+  AArch64-only with no compiler-rt, and an apt clang cannot read a clang-24
+  `profdata`, so our own stage-1 clang and lld are the only version-consistent
+  pair.
+
+Trigger it manually (`workflow_dispatch`) or by pushing a `v*-pgo` tag; set the
+repo variable `KERNEL_TARBALL_URL` to profile against a real kernel tree
+instead of the kernel.org default. The profile job builds without LTO so the
+whole backend pipeline runs inside clang and lld is not needed there.
+
 ## Patching
 
 Drop `*.patch` files in `patches/`. Local builds and CI both apply them with

@@ -26,7 +26,7 @@ die() { printf '\033[1;31merror:\033[0m %s\n' "$*" >&2; exit 1; }
 # Tools the kernel Makefile actually invokes. Keep this list tight: every
 # extra binary costs release size and the 2 GiB per-asset ceiling is real.
 TOOLS=(clang clang++ ld.lld llvm-ar llvm-nm llvm-objcopy llvm-objdump
-       llvm-strip llvm-readelf llvm-size clang-cpp)
+       llvm-strip llvm-readobj llvm-size clang-cpp)
 
 # A tool listed here that ninja never built is a silent hole: the skip is
 # logged, the package succeeds, and the gap only shows up when a kernel script

@@ -102,6 +102,20 @@ repo variable `KERNEL_TARBALL_URL` to profile against a real kernel tree
 instead of the kernel.org default. The profile job builds without LTO so the
 whole backend pipeline runs inside clang and lld is not needed there.
 
+### Measured
+
+Same machine (i5-7200U, 2C/4T), `selene_defconfig`, clean `out/`, ccache off,
+`-j4`:
+
+| build | wall time | `Image.gz-dtb` |
+|---|---|---|
+| EpieiKeia216 24 (plain) | 25.7 min | 13,236,970 B |
+| EpieiKeia216 PGO + ThinLTO | 16.7 min | 13,236,967 B |
+
+Single-TU, same kbuild command line, pinned core, best of five:
+`kernel/sched/core.c` 2155 → 1340 ms, `mm/page_alloc.c` 1249 → 895 ms,
+`fs/ext4/inode.c` 1509 → 871 ms.
+
 ## Patching
 
 Drop `*.patch` files in `patches/`. Local builds and CI both apply them with

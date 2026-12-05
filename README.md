@@ -63,11 +63,14 @@ It is a three-stage build:
 | 2 | the same kernel tree compiled with it (`selene_defconfig`) | `llvm/pgo-profiles/clang.profdata` |
 | 3 | clang rebuilt with that profile + ThinLTO + `-march=x86-64-v3` | `llvm/pgo-final` |
 
-Stage 1 must be built with the **distro clang** (`/usr/bin/clang`), not the
-pinned toolchain: `-fprofile-generate` links `libclang_rt.profile`, and the
-AArch64-only prebuilts do not ship compiler-rt. Stage 3 links no runtime, so it
-uses the pinned clang 24 for the final codegen. ccache is off for both LLVM
-builds so the kernel ccache is not evicted.
+Stage 1 must be built with a host compiler that writes **raw profile version
+11** — the version `llvm-profdata` from clang 24 reads — and can link
+`-fprofile-generate`. Ubuntu 24.04's distro clang-18 writes version 9, and the
+pinned prebuilts are AArch64-only with no compiler-rt. So stage 1 uses the
+project's own x86_64 Cirrus clang 24 (`gf`, same LLVM commit) and builds
+compiler-rt's profile runtime for it from the pinned source. Stage 3 links no
+runtime, so it uses the pinned clang 24 for the final codegen. ccache is off for
+both LLVM builds so the kernel ccache is not evicted.
 
 `-march=x86-64-v3` is the widest ISA every Haswell+ host can run; change it in
 `HOSTFLAGS` if the toolchain is meant for something older. A full run is
@@ -88,7 +91,8 @@ KTX_SLUG=epieikeia216-pgo bash scripts/package.sh llvm/pgo-final prebuilt
 360-minute limit:
 
 - **instrumented** builds clang **and lld** with `-fprofile-generate`, using
-  the runner's distro clang for the profile runtime. Both are uploaded.
+  the project's x86_64 `gf` clang 24 (same LLVM commit) plus a compiler-rt
+  profile runtime built from the pinned source. Both are uploaded.
 - **profile** compiles a kernel tarball (default: vanilla 6.12) with that
   instrumented clang, then merges the raw profiles with its `llvm-profdata`.
 - **final** rebuilds clang + lld with the profile and ThinLTO. The host

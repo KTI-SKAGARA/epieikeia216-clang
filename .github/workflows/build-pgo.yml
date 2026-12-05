@@ -13,9 +13,11 @@ name: build-pgo
 # toolchain. Any kernel source tarball works; the port_rom/selene tree gives
 # the best profile, the kernel.org fallback just keeps the workflow runnable.
 #
-# Stage 1 must use the distro clang: -fprofile-generate links
-# libclang_rt.profile, and the AArch64-only release tarballs do not ship
-# compiler-rt.
+# Stage 1 needs a host compiler that writes the same raw profile version as the
+# llvm-profdata built from this tree (11). Ubuntu 24.04 ships clang-18, which
+# writes version 9, so stage 1 uses the project's own x86_64 Cirrus clang 24
+# build at the exact LLVM_SHA commit and builds compiler-rt's profile runtime
+# for it from the pinned source.
 on:
   workflow_dispatch:
     inputs:
@@ -56,6 +58,10 @@ env:
   # every GitHub runner. -mtune is pinned to skylake instead of native so the
   # result is not tuned for whatever CPU the runner happens to use.
   HOSTFLAGS: "-march=x86-64-v3 -mtune=skylake"
+  # Same toolchain the kernel builds already use (toolchains/gf in the kernel
+  # repo): Cirrus clang 24 at LLVM_SHA, host x86_64, with no compiler-rt.
+  HOST_CLANG_URL: https://github.com/greenforce-project/greenforce_clang/releases/download/20261024/gf-clang-24.0.0-20261024.tar.gz
+  HOST_CLANG_SHA256: dfed7dfb23b08d1fbad4438964f9d409bc53d1722f86be85a4496b213b0eafbe
 
 jobs:
   instrumented:
@@ -74,17 +80,6 @@ jobs:
           sudo apt-get clean
           df -h /
 
-      - name: Host clang with a profile runtime
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y clang lld
-          rt="$(clang -print-resource-dir)/lib/linux/libclang_rt.profile-x86_64.a"
-          if [ ! -f "$rt" ]; then
-            sudo apt-get install -y "libclang-rt-$(clang -dumpversion | cut -d. -f1)-dev"
-          fi
-          test -f "$rt" || { echo "no libclang_rt.profile in $(clang -print-resource-dir)"; exit 1; }
-          clang --version | head -1
-
       - name: Fetch pinned llvm-project
         run: |
           git init -q llvm-src
@@ -94,10 +89,56 @@ jobs:
           actual=$(git -C llvm-src rev-parse HEAD)
           [ "$actual" = "$LLVM_SHA" ] || { echo "SHA mismatch: $actual"; exit 1; }
 
+      - name: Host clang with a profile runtime
+        run: |
+          # Stage 1 needs a host compiler that (a) writes raw profile version 11,
+          # the version this tree's llvm-profdata reads, and (b) can link
+          # -fprofile-generate. Ubuntu's clang-18 writes version 9, so use the
+          # project's own clang 24 at the exact LLVM_SHA commit, and build
+          # compiler-rt's profile runtime for it from the pinned source.
+          curl -fL --retry 3 -o host-clang.tar.gz "$HOST_CLANG_URL"
+          echo "$HOST_CLANG_SHA256  host-clang.tar.gz" | sha256sum -c -
+          mkdir -p host-clang
+          tar -xf host-clang.tar.gz -C host-clang
+          echo "HOST_CLANG_BIN=$PWD/host-clang/bin" >> "$GITHUB_ENV"
+          "$PWD/host-clang/bin/clang" --version | head -1
+
+          cmake -G Ninja -S llvm-src/compiler-rt -B rt-build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER="$PWD/host-clang/bin/clang" \
+            -DCMAKE_CXX_COMPILER="$PWD/host-clang/bin/clang++" \
+            -DCMAKE_C_COMPILER_TARGET=x86_64-pc-linux-gnu \
+            -DCMAKE_CXX_COMPILER_TARGET=x86_64-pc-linux-gnu \
+            -DCOMPILER_RT_BUILD_SANITIZERS=OFF \
+            -DCOMPILER_RT_BUILD_XRAY=OFF \
+            -DCOMPILER_RT_BUILD_LIBFUZZER=OFF \
+            -DCOMPILER_RT_BUILD_MEMPROF=OFF \
+            -DCOMPILER_RT_BUILD_ORC=OFF \
+            -DCOMPILER_RT_BUILD_CTX_PROFILE=OFF \
+            -DCOMPILER_RT_BUILD_BUILTINS=OFF \
+            -DCOMPILER_RT_BUILD_PROFILE=ON \
+            -DCOMPILER_RT_DEFAULT_TARGET_ONLY=ON \
+            -DCOMPILER_RT_INCLUDE_TESTS=OFF
+          ninja -C rt-build
+          rt_dir="$("$PWD/host-clang/bin/clang" -print-resource-dir)/lib/linux"
+          mkdir -p "$rt_dir"
+          cp rt-build/lib/linux/libclang_rt.profile-x86_64.a "$rt_dir"/
+
+          # Fail here rather than 40 minutes later at merge time if a future
+          # host compiler ever writes another raw profile version.
+          printf 'int main(void){return 0;}\n' > /tmp/pv.c
+          "$PWD/host-clang/bin/clang" -fprofile-generate -O1 /tmp/pv.c -o /tmp/pv
+          LLVM_PROFILE_FILE=/tmp/pv.profraw /tmp/pv
+          ver=$(od -An -tu8 -j8 -N8 /tmp/pv.profraw | tr -d ' ')
+          # The upper 32 bits carry variant flags (bit 56 = IR-level profile).
+          ver=$(( ver & 0xffffffff ))
+          echo "host raw profile version: $ver"
+          [ "$ver" = 11 ] || { echo "host clang must write raw profile version 11"; exit 1; }
+
       - name: ccache
         uses: hendrikmuhs/ccache-action@v1.2
         with:
-          key: pgo-instr-${{ env.LLVM_SHA }}
+          key: pgo-instr-v2-${{ env.LLVM_SHA }}
           max-size: 2G
           variant: ccache
 
@@ -115,8 +156,8 @@ jobs:
         run: |
           cmake -G Ninja -S llvm-src/llvm -B llvm-build \
             -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_C_COMPILER=clang \
-            -DCMAKE_CXX_COMPILER=clang++ \
+            -DCMAKE_C_COMPILER="$HOST_CLANG_BIN/clang" \
+            -DCMAKE_CXX_COMPILER="$HOST_CLANG_BIN/clang++" \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DLLVM_USE_LINKER=lld \

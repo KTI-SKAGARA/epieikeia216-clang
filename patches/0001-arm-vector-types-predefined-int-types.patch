@@ -1,26 +1,42 @@
 diff --git a/clang/utils/TableGen/NeonEmitter.cpp b/clang/utils/TableGen/NeonEmitter.cpp
-index e567a2703..eb87fe0db 100644
+index e567a2703..7171729d2 100644
 --- a/clang/utils/TableGen/NeonEmitter.cpp
 +++ b/clang/utils/TableGen/NeonEmitter.cpp
-@@ -2658,7 +2658,7 @@ void NeonEmitter::runVectorTypes(raw_ostream &OS) {
+@@ -2658,7 +2658,20 @@ void NeonEmitter::runVectorTypes(raw_ostream &OS) {
    OS << "#endif\n\n";
  
    OS << R"(
 -typedef uint64_t fpm_t;
-+typedef __UINT64_TYPE__ fpm_t;
++/* The __arm_set_fpm_* functions below are compiler builtins, so their types
++   must match the canonical types the compiler registered. Spell those out
++   instead of using uint64_t/int64_t or __UINT64_TYPE__/__INT64_TYPE__:
++   freestanding users may redefine those, and the Linux kernel does exactly
++   that in asm/neon-intrinsics.h to force uint64_t to unsigned long long. */
++#if defined(__LP64__)
++typedef unsigned long fpm_t;
++#define __CLANG_FPM_U64 unsigned long
++#define __CLANG_FPM_I64 long
++#else
++typedef unsigned long long fpm_t;
++#define __CLANG_FPM_U64 unsigned long long
++#define __CLANG_FPM_I64 long long
++#endif
  
  enum __ARM_FPM_FORMAT { __ARM_FPM_E5M2, __ARM_FPM_E4M3 };
  
-@@ -2694,9 +2694,9 @@ __arm_set_fpm_overflow_cvt(fpm_t __fpm, enum __ARM_FPM_OVERFLOW __behaviour) {
+@@ -2694,9 +2707,12 @@ __arm_set_fpm_overflow_cvt(fpm_t __fpm, enum __ARM_FPM_OVERFLOW __behaviour) {
    return (__fpm & ~0x8000ull) | ((fpm_t)__behaviour << 15u);
  }
  
 -__inline__ fpm_t __attribute__((__always_inline__, __nodebug__)) __arm_set_fpm_lscale(fpm_t __fpm, uint64_t __scale);
 -__inline__ fpm_t __attribute__((__always_inline__, __nodebug__)) __arm_set_fpm_nscale(fpm_t __fpm, int64_t __scale);
 -__inline__ fpm_t __attribute__((__always_inline__, __nodebug__))  __arm_set_fpm_lscale2(fpm_t __fpm, uint64_t __scale);
-+__inline__ fpm_t __attribute__((__always_inline__, __nodebug__)) __arm_set_fpm_lscale(fpm_t __fpm, __UINT64_TYPE__ __scale);
-+__inline__ fpm_t __attribute__((__always_inline__, __nodebug__)) __arm_set_fpm_nscale(fpm_t __fpm, __INT64_TYPE__ __scale);
-+__inline__ fpm_t __attribute__((__always_inline__, __nodebug__))  __arm_set_fpm_lscale2(fpm_t __fpm, __UINT64_TYPE__ __scale);
++__inline__ fpm_t __attribute__((__always_inline__, __nodebug__)) __arm_set_fpm_lscale(fpm_t __fpm, __CLANG_FPM_U64 __scale);
++__inline__ fpm_t __attribute__((__always_inline__, __nodebug__)) __arm_set_fpm_nscale(fpm_t __fpm, __CLANG_FPM_I64 __scale);
++__inline__ fpm_t __attribute__((__always_inline__, __nodebug__))  __arm_set_fpm_lscale2(fpm_t __fpm, __CLANG_FPM_U64 __scale);
++
++#undef __CLANG_FPM_U64
++#undef __CLANG_FPM_I64
  
  )";
  

@@ -125,13 +125,15 @@ why in the commit message.
 What is in there now:
 
 - `0001-arm-vector-types-predefined-int-types.patch` — generated
-  `arm_vector_types.h` spells `fpm_t` as `uint64_t` and the `__arm_set_fpm_*`
-  parameters as `uint64_t`/`int64_t`, but the builtins they must match use the
-  compiler's canonical types (`unsigned long` on AArch64 LP64). A freestanding
-  user that defines `uint64_t` as `unsigned long long` — the Linux kernel —
-  then gets `conflicting types for __arm_set_fpm_lscale`. Use
-  `__UINT64_TYPE__`/`__INT64_TYPE__`, which are correct both freestanding and
-  hosted.
+  `arm_vector_types.h` declares `fpm_t` and the `__arm_set_fpm_*` scale
+  parameters with `uint64_t`/`int64_t`, but those three functions are compiler
+  builtins whose signatures were registered with the canonical types
+  (`unsigned long`/`long` on LP64, `unsigned long long`/`long long`
+  otherwise). Switching to `__UINT64_TYPE__` is not enough: the Linux kernel
+  redefines that macro in `asm/neon-intrinsics.h` to `unsigned long long`, so
+  including `<arm_neon.h>` still failed with `conflicting types for
+  __arm_set_fpm_lscale` (e.g. `arch/arm64/lib/xor-neon.c`). The patch spells
+  the ABI-correct types out directly.
 
 The flags live in one place (`scripts/build-clang.sh` and the workflow's
 Configure step); keep the two in sync.

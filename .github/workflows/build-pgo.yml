@@ -209,8 +209,11 @@ jobs:
           # No LTO: full backend pipeline in clang, no lld needed here.
           if grep -q '^CONFIG_LTO_CLANG=y' .config; then
             ./scripts/config --file .config -d LTO_CLANG -d THINLTO -e LTO_NONE
-            make ARCH=arm64 CC="$CC" HOSTCC=gcc CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
           fi
+          # Only counter data matters here: a clang two years newer than the
+          # kernel must not fail the run on a new -Werror diagnostic.
+          ./scripts/config --file .config -d WERROR
+          make ARCH=arm64 CC="$CC" HOSTCC=gcc CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
 
           mkdir -p "$PROFILE_DIR"
           LLVM_PROFILE_FILE="$PROFILE_DIR/default_%m.profraw" \

@@ -384,6 +384,28 @@ jobs:
           ./llvm-build/bin/ld.lld --version
           df -h /
 
+      - name: Resolve release tag
+        if: github.event_name == 'push' || inputs.publish
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            tag="$GITHUB_REF_NAME"
+          else
+            tag="$INPUT_TAG"
+            [ -n "$tag" ] || tag="v${LLVM_VER}-pgo-$(date +%Y%m%d)"
+          fi
+          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+          # Keep the tarball name in step with the tag: package.sh dates the
+          # artifact with today's UTC date, which drifts from the tag whenever
+          # a run crosses midnight UTC. The kernel repo pins TC_TARBALL by
+          # name, so a mismatch would break toolchain resolution.
+          case "$tag" in
+            *-pgo-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9])
+              echo "KTX_DATE=${tag##*-}" >> "$GITHUB_ENV" ;;
+          esac
+          echo "tag: $tag (date: ${tag##*-})"
+
       - name: Package
         id: pkg
         if: github.event_name == 'push' || inputs.publish
@@ -401,13 +423,8 @@ jobs:
         if: github.event_name == 'push' || inputs.publish
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          INPUT_TAG: ${{ inputs.tag }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
-            tag="$GITHUB_REF_NAME"
-          else
-            tag="${INPUT_TAG:-v${LLVM_VER}-pgo-$(date +%Y%m%d)}"
-          fi
+          tag="$RELEASE_TAG"
           notes=$(cat <<EOF
           PGO + ThinLTO build of EpieiKeia216 clang ${LLVM_VER}.
           Pinned llvm-project commit: \`$LLVM_SHA\`.

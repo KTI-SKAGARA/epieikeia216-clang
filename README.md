@@ -96,10 +96,8 @@ KTX_SLUG=epieikeia216-pgo bash scripts/package.sh llvm/pgo-final prebuilt
 - **profile** compiles a kernel tarball (default: vanilla 6.12) with that
   instrumented clang, then merges the raw profiles with its `llvm-profdata`.
 - **final** rebuilds clang + lld with the profile and ThinLTO. The host
-  compiler here is the *stage-1 binary again*: the pinned prebuilts are
-  AArch64-only with no compiler-rt, and an apt clang cannot read a clang-24
-  `profdata`, so our own stage-1 clang and lld are the only version-consistent
-  pair.
+  compiler is the same `gf` clang 24 again: it reads the clang-24 profile and
+  is x86_64-native, which the AArch64-only stage-1 clang is not.
 
 Trigger it manually (`workflow_dispatch`) or by pushing a `v*-pgo` tag; set the
 repo variable `KERNEL_TARBALL_URL` to profile against a real kernel tree

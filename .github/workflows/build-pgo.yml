@@ -282,10 +282,6 @@ jobs:
     needs: profile
     runs-on: ubuntu-24.04
     timeout-minutes: 350
-    env:
-      # Stage-1's clang/lld are instrumented: without this every invocation
-      # would drop a default_*.profraw into the build directory.
-      LLVM_PROFILE_FILE: /dev/null
     steps:
       - uses: actions/checkout@v4
 
@@ -313,22 +309,21 @@ jobs:
           name: clang-profdata
           path: profdata
 
-      # The stage-1 compiler again, this time as the host compiler for
-      # the PGO build. The pinned prebuilt clangs are AArch64-only tarballs
-      # with no compiler-rt, and apt clang-18 cannot read a clang-24 profile,
-      # so the only consistent host compiler is our own stage-1 clang.
-      - uses: actions/download-artifact@v4
-        with:
-          name: instrumented-clang
-          path: iclang
-
+      # The host compiler for the PGO build has to read the clang-24 profile
+      # *and* compile x86_64 host code. The stage-1 clang is built with
+      # LLVM_TARGETS_TO_BUILD=AArch64, so it cannot do the second half. gf is
+      # the same clang/LLVM commit as the profile, is x86_64-native, and is
+      # exactly what scripts/build-pgo.sh uses for its stage 2. It links no
+      # profile runtime here -- instrumentation is only in stage 1.
       - name: Prepare host toolchain
         run: |
-          chmod +x iclang/bin/*
-          ln -sf lld iclang/bin/ld.lld
-          echo "$PWD/iclang/bin" >> "$GITHUB_PATH"
-          iclang/bin/clang-24 --version | head -3
-          iclang/bin/ld.lld --version
+          curl -fL --retry 3 -o host-clang.tar.gz "$HOST_CLANG_URL"
+          echo "$HOST_CLANG_SHA256  host-clang.tar.gz" | sha256sum -c -
+          mkdir -p host-clang
+          tar -xf host-clang.tar.gz -C host-clang
+          echo "HOST_CLANG_BIN=$PWD/host-clang/bin" >> "$GITHUB_ENV"
+          "$PWD/host-clang/bin/clang" --version | head -3
+          "$PWD/host-clang/bin/ld.lld" --version
 
       - name: ccache
         uses: hendrikmuhs/ccache-action@v1.2
@@ -354,8 +349,8 @@ jobs:
           test -s profdata/clang.profdata || { echo "profile missing"; exit 1; }
           cmake -G Ninja -S llvm-src/llvm -B llvm-build \
             -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_C_COMPILER="$PWD/iclang/bin/clang-24" \
-            -DCMAKE_CXX_COMPILER="$PWD/iclang/bin/clang-24" \
+            -DCMAKE_C_COMPILER="$HOST_CLANG_BIN/clang" \
+            -DCMAKE_CXX_COMPILER="$HOST_CLANG_BIN/clang++" \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DLLVM_USE_LINKER=lld \

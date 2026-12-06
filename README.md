@@ -104,6 +104,16 @@ repo variable `KERNEL_TARBALL_URL` to profile against a real kernel tree
 instead of the kernel.org default. The profile job builds without LTO so the
 whole backend pipeline runs inside clang and lld is not needed there.
 
+The final configure passes `-DLLVM_ENABLE_LIBXML2=OFF`: lld does not need XML
+for kernel links, and linking it would bake the builder's soname
+(`libxml2.so.2` on Ubuntu) into the shipped binaries, which does not exist on
+Arch or newer distros.
+
+To iterate on the last stage without recompiling a kernel, pass
+`profile_run=<run id>`: the workflow skips stages 1–2 and downloads that run's
+`clang-profdata` artifact. Jobs that publish also overwrite an existing release
+tag instead of failing, so a bad asset can be replaced in place.
+
 ### Measured
 
 Same machine (i5-7200U, 2C/4T), `selene_defconfig`, clean `out/`, ccache off,

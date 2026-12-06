@@ -37,11 +37,16 @@ on:
         description: "arm64 defconfig (auto: selene_defconfig, else defconfig)"
         type: string
         required: false
+      profile_run:
+        description: "Reuse clang-profdata from this run id (skips stages 1-2)"
+        type: string
+        required: false
   push:
     tags: ["v*-pgo"]
 
 permissions:
   contents: write
+  actions: read
 
 concurrency:
   group: build-pgo-${{ github.ref }}
@@ -65,6 +70,7 @@ env:
 
 jobs:
   instrumented:
+    if: inputs.profile_run == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     steps:
@@ -207,6 +213,7 @@ jobs:
 
   profile:
     needs: instrumented
+    if: inputs.profile_run == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     env:
@@ -279,7 +286,10 @@ jobs:
           path: profdata/clang.profdata
 
   final:
-    needs: profile
+    needs: [instrumented, profile]
+    # With profile_run both parents are skipped, so the implicit success()
+    # check would skip this job too; the input is the resume path.
+    if: always() && (inputs.profile_run != '' || needs.profile.result == 'success')
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     steps:
@@ -305,9 +315,20 @@ jobs:
           [ "$actual" = "$LLVM_SHA" ] || { echo "SHA mismatch: $actual"; exit 1; }
 
       - uses: actions/download-artifact@v4
+        if: inputs.profile_run == ''
         with:
           name: clang-profdata
           path: profdata
+
+      - name: Reuse profile from an earlier run
+        if: inputs.profile_run != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PROFILE_RUN: ${{ inputs.profile_run }}
+        run: |
+          gh run download "$PROFILE_RUN" -R "$GITHUB_REPOSITORY" \
+            -n clang-profdata -D profdata
+          ls -lh profdata/clang.profdata
 
       # The host compiler for the PGO build has to read the clang-24 profile
       # *and* compile x86_64 host code. The stage-1 clang is built with
@@ -370,6 +391,7 @@ jobs:
             -DCLANG_ENABLE_ARCMT=OFF \
             -DCLANG_VENDOR="$KTX_VENDOR" \
             -DLLVM_INSTALL_UTILS=OFF \
+            -DLLVM_ENABLE_LIBXML2=OFF \
             -DLLVM_PROFDATA_FILE="$PWD/profdata/clang.profdata" \
             -DLLVM_ENABLE_LTO=Thin \
             -DLLVM_PARALLEL_LINK_JOBS=1 \
@@ -433,7 +455,14 @@ jobs:
           SHA256: \`${{ steps.pkg.outputs.sha }}\`
           EOF
           )
-          gh release create "$tag" dist/*.tar.gz dist/SHA256SUMS \
-            --title "$tag" \
-            --notes "$notes" \
-            --generate-notes
+          if gh release view "$tag" >/dev/null 2>&1; then
+            # Republishing the same tag (e.g. a resumed run that replaces a bad
+            # asset) must overwrite, not fail on an existing release.
+            gh release upload "$tag" dist/*.tar.gz dist/SHA256SUMS --clobber
+            gh release edit "$tag" --title "$tag" --notes "$notes"
+          else
+            gh release create "$tag" dist/*.tar.gz dist/SHA256SUMS \
+              --title "$tag" \
+              --notes "$notes" \
+              --generate-notes
+          fi

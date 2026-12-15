@@ -16,8 +16,9 @@ name: build-pgo
 # Stage 1 needs a host compiler that writes the same raw profile version as the
 # llvm-profdata built from this tree (11). Ubuntu 24.04 ships clang-18, which
 # writes version 9, so stage 1 uses the project's own x86_64 Cirrus clang 24
-# build at the exact LLVM_SHA commit and builds compiler-rt's profile runtime
-# for it from the pinned source.
+# build (gf, from the previous pin) and builds compiler-rt's profile runtime
+# for it from the pinned source. Raw profile format 11 is unchanged across
+# 24.0.0dev, so a slightly older host clang is fine.
 on:
   workflow_dispatch:
     inputs:
@@ -53,8 +54,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  LLVM_SHA: bb87bbedb513c7cc9f3a8c058adc00154181cca1
-  KTX_LLVM_SHA: bb87bbedb513c7cc9f3a8c058adc00154181cca1
+  LLVM_SHA: a9d64fda9bc0bdbface00d3c337b8886d8a124f9
+  KTX_LLVM_SHA: a9d64fda9bc0bdbface00d3c337b8886d8a124f9
   LLVM_VER: 24.0.0
   KTX_VENDOR: "EpieiKeia216 "
   KTX_TARGETS: AArch64
@@ -64,7 +65,8 @@ env:
   # result is not tuned for whatever CPU the runner happens to use.
   HOSTFLAGS: "-march=x86-64-v3 -mtune=skylake"
   # Same toolchain the kernel builds already use (toolchains/gf in the kernel
-  # repo): Cirrus clang 24 at LLVM_SHA, host x86_64, with no compiler-rt.
+  # repo): Cirrus clang 24 built at the previous pin (bb87bbedb5), host
+  # x86_64, with no compiler-rt.
   HOST_CLANG_URL: https://github.com/greenforce-project/greenforce_clang/releases/download/20261024/gf-clang-24.0.0-20261024.tar.gz
   HOST_CLANG_SHA256: dfed7dfb23b08d1fbad4438964f9d409bc53d1722f86be85a4496b213b0eafbe
 
@@ -100,8 +102,8 @@ jobs:
           # Stage 1 needs a host compiler that (a) writes raw profile version 11,
           # the version this tree's llvm-profdata reads, and (b) can link
           # -fprofile-generate. Ubuntu's clang-18 writes version 9, so use the
-          # project's own clang 24 at the exact LLVM_SHA commit, and build
-          # compiler-rt's profile runtime for it from the pinned source.
+          # project's own clang 24, and build compiler-rt's profile runtime
+          # for it from the pinned source.
           curl -fL --retry 3 -o host-clang.tar.gz "$HOST_CLANG_URL"
           echo "$HOST_CLANG_SHA256  host-clang.tar.gz" | sha256sum -c -
           mkdir -p host-clang

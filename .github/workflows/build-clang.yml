@@ -29,8 +29,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 350          # hard ceiling is 360; leave headroom
     env:
-      LLVM_SHA: bb87bbedb513c7cc9f3a8c058adc00154181cca1
-      KTX_LLVM_SHA: bb87bbedb513c7cc9f3a8c058adc00154181cca1
+      LLVM_SHA: a9d64fda9bc0bdbface00d3c337b8886d8a124f9
+      KTX_LLVM_SHA: a9d64fda9bc0bdbface00d3c337b8886d8a124f9
       LLVM_VER: 24.0.0
       KTX_VENDOR: "EpieiKeia216 "
       KTX_TARGETS: AArch64

@@ -80,14 +80,14 @@ so the whole backend pipeline runs inside clang, and `LD=ld.lld` is passed so
 is part of the profile.
 
 ```
-make ARCH=arm64 CC="$ICLANG/bin/clang-24" LD="$ICLANG/bin/lld" \
+make ARCH=arm64 CC="$ICLANG/bin/clang-24" LD="$ICLANG/bin/ld.lld" \
      HOSTCC=gcc CROSS_COMPILE=aarch64-linux-gnu- selene_defconfig
 ./scripts/config --file .config -d LTO_CLANG -d THINLTO -e LTO_NONE
 ./scripts/config --file .config -d WERROR
-make ARCH=arm64 CC="$ICLANG/bin/clang-24" LD="$ICLANG/bin/lld" \
+make ARCH=arm64 CC="$ICLANG/bin/clang-24" LD="$ICLANG/bin/ld.lld" \
      HOSTCC=gcc CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
 LLVM_PROFILE_FILE="$PROFILE_DIR/default_%m.profraw" \
-  make ARCH=arm64 CC="$ICLANG/bin/clang-24" LD="$ICLANG/bin/lld" \
+  make ARCH=arm64 CC="$ICLANG/bin/clang-24" LD="$ICLANG/bin/ld.lld" \
        HOSTCC=gcc CROSS_COMPILE=aarch64-linux-gnu- -j4
 "$ICLANG/bin/llvm-profdata" merge -output=clang.profdata "$PROFILE_DIR"
 ```

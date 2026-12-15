@@ -246,10 +246,13 @@ jobs:
           cd "$KERNEL_DIR"
           chmod +x "$GITHUB_WORKSPACE"/iclang/bin/*
           CC="$GITHUB_WORKSPACE/iclang/bin/clang-24"
-          # Pass lld as LD so CONFIG_LD_IS_LLD=y: that is what enables
+          # Pass ld.lld as LD so CONFIG_LD_IS_LLD=y: that is what enables
           # CONFIG_COMPAT_VDSO (and therefore the arm32 vdso32 build) in this
-          # kernel. LD_COMPAT then reuses the same lld.
-          LD="$GITHUB_WORKSPACE/iclang/bin/lld"
+          # kernel. LD_COMPAT then reuses the same lld. The artifact ships the
+          # generic lld binary; the ld.lld name is how it dispatches as a Unix
+          # linker, so recreate the alias the install tree normally has.
+          ln -sf lld "$GITHUB_WORKSPACE/iclang/bin/ld.lld"
+          LD="$GITHUB_WORKSPACE/iclang/bin/ld.lld"
           "$CC" --version | head -3
           cfg="${KERNEL_DEFCONFIG:-}"
           if [ -z "$cfg" ]; then

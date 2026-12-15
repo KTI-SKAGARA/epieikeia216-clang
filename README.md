@@ -1,11 +1,11 @@
 # EpieiKeia216
 
 Clang 24, built from a pinned [llvm-project](https://github.com/llvm/llvm-project)
-commit `a9d64fda9b`, for KTI-SKAGARA's Android kernels (arm64, 4.14 and 4.19).
+commit `bb87bbedb5`, for KTI-SKAGARA's Android kernels (arm64, 4.14 and 4.19).
 
 ```
 $ clang --version
-EpieiKeia216 clang version 24.0.0git (https://github.com/llvm/llvm-project.git a9d64fda9b...)
+EpieiKeia216 clang version 24.0.0git (https://github.com/llvm/llvm-project.git bb87bbedb5...)
 ```
 
 Only the AArch64 backend is built, and `aarch64-linux-gnu` is the default target
@@ -67,8 +67,7 @@ Stage 1 must be built with a host compiler that writes **raw profile version
 11** — the version `llvm-profdata` from clang 24 reads — and can link
 `-fprofile-generate`. Ubuntu 24.04's distro clang-18 writes version 9, and the
 pinned prebuilts are AArch64-only with no compiler-rt. So stage 1 uses the
-project's own x86_64 Cirrus clang 24 (`gf`, built at the previous pin
-`bb87bbedb5`; raw profile format 11 is unchanged across 24.0.0dev) and builds
+project's own x86_64 Cirrus clang 24 (`gf`, same LLVM commit) and builds
 compiler-rt's profile runtime for it from the pinned source. Stage 3 links no
 runtime, so it uses the pinned clang 24 for the final codegen. ccache is off for
 both LLVM builds so the kernel ccache is not evicted.
@@ -92,7 +91,7 @@ KTX_SLUG=epieikeia216-pgo bash scripts/package.sh llvm/pgo-final prebuilt
 360-minute limit:
 
 - **instrumented** builds clang **and lld** with `-fprofile-generate`, using
-  the project's x86_64 `gf` clang 24 (built at the previous pin) plus a
+  the project's x86_64 `gf` clang 24 (same LLVM commit) plus a
   compiler-rt profile runtime built from the pinned source. Both are uploaded.
 - **profile** compiles a kernel tarball (default: vanilla 6.12) with that
   instrumented clang, then merges the raw profiles with its `llvm-profdata`.

@@ -1,5 +1,5 @@
 diff --git a/clang/utils/TableGen/NeonEmitter.cpp b/clang/utils/TableGen/NeonEmitter.cpp
-index 654c959..b8343c1 100644
+index e567a2703..7171729d2 100644
 --- a/clang/utils/TableGen/NeonEmitter.cpp
 +++ b/clang/utils/TableGen/NeonEmitter.cpp
 @@ -2658,7 +2658,20 @@ void NeonEmitter::runVectorTypes(raw_ostream &OS) {
@@ -24,23 +24,19 @@ index 654c959..b8343c1 100644
  
  enum __ARM_FPM_FORMAT { __ARM_FPM_E5M2, __ARM_FPM_E4M3 };
  
-@@ -2697,13 +2710,16 @@ __arm_set_fpm_overflow_cvt(fpm_t __fpm, enum __ARM_FPM_OVERFLOW __behaviour) {
- #ifdef __cplusplus
- extern "C" {
- #endif
+@@ -2694,9 +2707,12 @@ __arm_set_fpm_overflow_cvt(fpm_t __fpm, enum __ARM_FPM_OVERFLOW __behaviour) {
+   return (__fpm & ~0x8000ull) | ((fpm_t)__behaviour << 15u);
+ }
+ 
 -__inline__ fpm_t __attribute__((__always_inline__, __nodebug__)) __arm_set_fpm_lscale(fpm_t __fpm, uint64_t __scale);
 -__inline__ fpm_t __attribute__((__always_inline__, __nodebug__)) __arm_set_fpm_nscale(fpm_t __fpm, int64_t __scale);
--__inline__ fpm_t __attribute__((__always_inline__, __nodebug__)) __arm_set_fpm_lscale2(fpm_t __fpm, uint64_t __scale);
+-__inline__ fpm_t __attribute__((__always_inline__, __nodebug__))  __arm_set_fpm_lscale2(fpm_t __fpm, uint64_t __scale);
 +__inline__ fpm_t __attribute__((__always_inline__, __nodebug__)) __arm_set_fpm_lscale(fpm_t __fpm, __CLANG_FPM_U64 __scale);
 +__inline__ fpm_t __attribute__((__always_inline__, __nodebug__)) __arm_set_fpm_nscale(fpm_t __fpm, __CLANG_FPM_I64 __scale);
-+__inline__ fpm_t __attribute__((__always_inline__, __nodebug__)) __arm_set_fpm_lscale2(fpm_t __fpm, __CLANG_FPM_U64 __scale);
- #ifdef __cplusplus
- }
- #endif
- 
++__inline__ fpm_t __attribute__((__always_inline__, __nodebug__))  __arm_set_fpm_lscale2(fpm_t __fpm, __CLANG_FPM_U64 __scale);
++
 +#undef __CLANG_FPM_U64
 +#undef __CLANG_FPM_I64
-+
+ 
  )";
  
-   emitNeonTypeDefs("cQcsQsiQilQlUcQUcUsQUsUiQUiUlQUlmQmhQhfQfdQd", OS);

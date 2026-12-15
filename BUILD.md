@@ -77,17 +77,17 @@ Corpus: Android 4.19 MT6768, `selene_defconfig`
 (`android_kernel_xiaomi_mt6768_k419`, commit `312614269fb0`). LTO is disabled
 so the whole backend pipeline runs inside clang, and `LD=ld.lld` is passed so
 `CONFIG_LD_IS_LLD=y` enables `CONFIG_COMPAT_VDSO=y`; the arm32 vdso32 compile
-is part of the profile.
+is part of the profile. The build is out-of-tree (`O=out`) because Kbuild only adds the source-directory `-I` flags in that mode, and the MTK drivers need them for `<angled>` sibling includes.
 
 ```
-make ARCH=arm64 CC="$ICLANG/bin/clang-24" LD="$ICLANG/bin/ld.lld" \
+make O=out ARCH=arm64 CC="$ICLANG/bin/clang-24" LD="$ICLANG/bin/ld.lld" \
      HOSTCC=gcc CROSS_COMPILE=aarch64-linux-gnu- selene_defconfig
-./scripts/config --file .config -d LTO_CLANG -d THINLTO -e LTO_NONE
-./scripts/config --file .config -d WERROR
-make ARCH=arm64 CC="$ICLANG/bin/clang-24" LD="$ICLANG/bin/ld.lld" \
+./scripts/config --file out/.config -d LTO_CLANG -d THINLTO -e LTO_NONE
+./scripts/config --file out/.config -d WERROR
+make O=out ARCH=arm64 CC="$ICLANG/bin/clang-24" LD="$ICLANG/bin/ld.lld" \
      HOSTCC=gcc CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
 LLVM_PROFILE_FILE="$PROFILE_DIR/default_%m.profraw" \
-  make ARCH=arm64 CC="$ICLANG/bin/clang-24" LD="$ICLANG/bin/ld.lld" \
+  make O=out ARCH=arm64 CC="$ICLANG/bin/clang-24" LD="$ICLANG/bin/ld.lld" \
        HOSTCC=gcc CROSS_COMPILE=aarch64-linux-gnu- -j4
 "$ICLANG/bin/llvm-profdata" merge -output=clang.profdata "$PROFILE_DIR"
 ```

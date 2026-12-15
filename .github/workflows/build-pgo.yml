@@ -259,20 +259,24 @@ jobs:
             if [ -f arch/arm64/configs/selene_defconfig ]; then cfg=selene_defconfig; else cfg=defconfig; fi
           fi
           echo "defconfig: $cfg"
-          make ARCH=arm64 CC="$CC" LD="$LD" HOSTCC=gcc CROSS_COMPILE=aarch64-linux-gnu- "$cfg"
+          make O=out ARCH=arm64 CC="$CC" LD="$LD" HOSTCC=gcc CROSS_COMPILE=aarch64-linux-gnu- "$cfg"
 
+          # Out-of-tree: KBUILD_SRC makes Kbuild add -I$(srctree)/$(src), which
+          # the MTK drivers rely on for <angled> sibling includes in-tree builds
+          # do not get. Production builds use O=out for the same reason.
+          #
           # No LTO: full backend pipeline in clang, no lld needed for codegen.
-          if grep -q '^CONFIG_LTO_CLANG=y' .config; then
-            ./scripts/config --file .config -d LTO_CLANG -d THINLTO -e LTO_NONE
+          if grep -q '^CONFIG_LTO_CLANG=y' out/.config; then
+            ./scripts/config --file out/.config -d LTO_CLANG -d THINLTO -e LTO_NONE
           fi
           # Only counter data matters here: a clang two years newer than the
           # kernel must not fail the run on a new -Werror diagnostic.
-          ./scripts/config --file .config -d WERROR
-          make ARCH=arm64 CC="$CC" LD="$LD" HOSTCC=gcc CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+          ./scripts/config --file out/.config -d WERROR
+          make O=out ARCH=arm64 CC="$CC" LD="$LD" HOSTCC=gcc CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
 
           mkdir -p "$PROFILE_DIR"
           LLVM_PROFILE_FILE="$PROFILE_DIR/default_%m.profraw" \
-            make ARCH=arm64 CC="$CC" LD="$LD" HOSTCC=gcc CROSS_COMPILE=aarch64-linux-gnu- -j"$KTX_JOBS"
+            make O=out ARCH=arm64 CC="$CC" LD="$LD" HOSTCC=gcc CROSS_COMPILE=aarch64-linux-gnu- -j"$KTX_JOBS"
 
           n=$(find "$PROFILE_DIR" -name '*.profraw' | wc -l)
           echo "raw profiles: $n"

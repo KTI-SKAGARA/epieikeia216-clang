@@ -8,16 +8,21 @@ $ clang --version
 EpieiKeia216 clang version 24.0.0git (https://github.com/llvm/llvm-project.git bb87bbedb5...)
 ```
 
-Only the AArch64 backend is built, and `aarch64-linux-gnu` is the default target
-triple. Kernel host programs use the host `gcc`, so the X86 backend would just
-double build time and disk use. ClangIR is off, which also keeps MLIR out of the
-build.
+Only the AArch64 and ARM backends are built. `aarch64-linux-gnu` is the default
+target triple; ARM exists for `arch/arm64/kernel/vdso32`, which the kernel
+compiles with `clang --target=arm-linux-gnueabi` when `CONFIG_COMPAT_VDSO=y`
+(kernel 4.19 with `CONFIG_COMPAT=y`). Kernel host programs use the host `gcc`,
+so the X86 backend would just double build time and disk use. ClangIR is off,
+which also keeps MLIR out of the build.
 
 ## Install
 
 ```bash
 tar -xf epieikeia216-clang-24.0.0-<date>.tar.gz -C toolchains/
 ```
+
+The tarball also ships `scripts/` (the exact build/package commands) and
+`CHANGELOG.md` + `BUILD.md`, so a release can be rebuilt without this repo.
 
 The `bin/` directory needs to be on `PATH`. It contains `clang`, `ld.lld`,
 `llvm-ar`, `llvm-nm`, `llvm-objcopy` and friends, sharing LLVM's usual symlink
@@ -60,7 +65,7 @@ It is a three-stage build:
 | stage | what | output |
 |---|---|---|
 | 1 | clang compiled with `-fprofile-generate` | `llvm/pgo-instr` |
-| 2 | the same kernel tree compiled with it (`selene_defconfig`) | `llvm/pgo-profiles/clang.profdata` |
+| 2 | Android 4.19 MT6768 (`selene_defconfig`) compiled with it | `llvm/pgo-profiles/clang.profdata` |
 | 3 | clang rebuilt with that profile + ThinLTO + `-march=x86-64-v3` | `llvm/pgo-final` |
 
 Stage 1 must be built with a host compiler that writes **raw profile version
@@ -71,6 +76,11 @@ project's own x86_64 Cirrus clang 24 (`gf`, same LLVM commit) and builds
 compiler-rt's profile runtime for it from the pinned source. Stage 3 links no
 runtime, so it uses the pinned clang 24 for the final codegen. ccache is off for
 both LLVM builds so the kernel ccache is not evicted.
+
+The profile is a profile of clang, not of the kernel: it is consumed while
+clang itself is built (`LLVM_PROFDATA_FILE`). `-fprofile-use` is not injected
+into target compiles — it would match nothing in kernel sources and break
+non-kernel users. See `BUILD.md` in the tarball.
 
 `-march=x86-64-v3` is the widest ISA every Haswell+ host can run; change it in
 `HOSTFLAGS` if the toolchain is meant for something older. A full run is
@@ -102,7 +112,8 @@ KTX_SLUG=epieikeia216-pgo bash scripts/package.sh llvm/pgo-final prebuilt
 Trigger it manually (`workflow_dispatch`) or by pushing a `v*-pgo` tag; set the
 repo variable `KERNEL_TARBALL_URL` to profile against a real kernel tree
 instead of the kernel.org default. The profile job builds without LTO so the
-whole backend pipeline runs inside clang and lld is not needed there.
+whole backend pipeline runs inside clang; lld is passed only as the kernel's
+linker (and to enable `CONFIG_COMPAT_VDSO`, so vdso32 is in the profile).
 
 The final configure passes `-DLLVM_ENABLE_LIBXML2=OFF`: lld does not need XML
 for kernel links, and linking it would bake the builder's soname

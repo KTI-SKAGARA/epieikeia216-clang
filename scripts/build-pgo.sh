@@ -5,8 +5,10 @@
 #   stage 1  instrumented clang  (-fprofile-generate=<dir>)  -> clang.profdata
 #   stage 2  same source compiled with that profile + ThinLTO + -march
 #
-# The profile is collected from a real kernel compile (selene_defconfig,
-# port_rom), so the compiler is tuned for the workload it is actually used for.
+# The profile is collected from a real kernel compile (Android 4.19 MT6768,
+# selene_defconfig), so the compiler is tuned for the workload it is actually
+# used for. That run includes the arm32 vdso32 build, so the ARM backend is
+# covered by the profile too.
 #
 # Why stage 1 uses /usr/bin/clang and not the gf/epieikeia toolchain:
 #   -fprofile-generate links libclang_rt.profile into every instrumented
@@ -32,7 +34,10 @@ B1="$ROOT/llvm/pgo-instr"
 B2="$ROOT/llvm/pgo-final"
 PROF="$ROOT/llvm/pgo-profiles"
 RAW="$PROF/raw"
-KDIR="$ROOT/android_kernel_xiaomi_selene_port_rom"
+# Profile corpus: the 4.19 MT6768 tree, which exercises the same arm64 + arm32
+# (vdso32) paths the toolchain ships for. Override for another tree/defconfig.
+KDIR="${KTX_PROFILE_KERNEL:-$ROOT/android_kernel_xiaomi_mt6768-k419}"
+KDEFCONFIG="${KTX_PROFILE_DEFCONFIG:-selene_defconfig}"
 KOUT="$ROOT/llvm/pgo-kernel-out"
 GFBIN="$ROOT/toolchains/gf-clang-24.0.0-20261024/bin"
 SYSCC="/usr/bin/clang"          # distro clang: has libclang_rt.profile
@@ -40,7 +45,7 @@ SYSCCXX="/usr/bin/clang++"
 SHA="bb87bbedb513c7cc9f3a8c058adc00154181cca1"
 VER="24.0.0"
 VENDOR="EpieiKeia216 "
-TARGETS="AArch64"
+TARGETS="AArch64;ARM"
 JOBS="${KTX_JOBS:-$(nproc)}"
 STAGE="${1:-all}"
 # -march=x86-64-v3 is what this i5-7200U (Skylake/AVX2) supports natively, but
@@ -139,7 +144,14 @@ stage_profile() {
 
   (
     cd "$KDIR" || exit 1
-    make "${M[@]}" selene_defconfig || exit 1
+    make "${M[@]}" "$KDEFCONFIG" || exit 1
+    # No LTO: with ThinLTO clang only emits bitcode and the optimizer runs in
+    # lld, so a non-LTO run exercises the full backend pipeline inside clang.
+    # WERROR off: only counter data matters here, and a newer clang must not
+    # fail the run on a new -Werror diagnostic.
+    ./scripts/config --file "$KOUT/.config" -d LTO_CLANG -d THINLTO -e LTO_NONE
+    ./scripts/config --file "$KOUT/.config" -d WERROR
+    make "${M[@]}" olddefconfig || exit 1
     make "${M[@]}" -j"$JOBS" || exit 1
   ) || die "profile compile failed"
 

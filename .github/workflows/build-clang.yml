@@ -33,7 +33,7 @@ jobs:
       KTX_LLVM_SHA: bb87bbedb513c7cc9f3a8c058adc00154181cca1
       LLVM_VER: 24.0.0
       KTX_VENDOR: "EpieiKeia216 "
-      KTX_TARGETS: AArch64
+      KTX_TARGETS: "AArch64;ARM"
       KTX_JOBS: "4"
 
     steps:

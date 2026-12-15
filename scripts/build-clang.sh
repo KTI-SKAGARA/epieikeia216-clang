@@ -3,8 +3,10 @@
 # Usage:  bash scripts/build-clang.sh [--clean]
 #
 # Reads the pinned SHA from _ci/env.sh. Defaults are deliberately minimal:
-# only AArch64 is built (the kernel hostprogs are built by host gcc, so the
-# X86 backend is dead weight and roughly doubles build time).
+# only AArch64 and ARM are built (the kernel hostprogs are built by host gcc,
+# so the X86 backend is dead weight and roughly doubles build time). ARM is
+# required for arch/arm64/kernel/vdso32, which clang compiles with
+# --target=arm-linux-gnueabi.
 
 set -euo pipefail
 
@@ -12,7 +14,7 @@ ROOT="${KTX_ROOT:-/home/naidra/Projects/Kernel}"
 SRC="${KTX_LLVM_SRC:-$ROOT/llvm/llvm-project}"
 BUILD="${KTX_LLVM_BUILD:-$ROOT/llvm/llvm-build}"
 SHA="${KTX_LLVM_SHA:?set KTX_LLVM_SHA (see _ci/env.sh)}"
-TARGETS="${KTX_TARGETS:-AArch64}"
+TARGETS="${KTX_TARGETS:-AArch64;ARM}"
 VENDOR="${KTX_VENDOR:-KTI-SKAGARA}"
 JOBS="${KTX_JOBS:-$(nproc)}"
 

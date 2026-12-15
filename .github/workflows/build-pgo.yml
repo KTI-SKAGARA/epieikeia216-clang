@@ -57,7 +57,7 @@ env:
   KTX_LLVM_SHA: bb87bbedb513c7cc9f3a8c058adc00154181cca1
   LLVM_VER: 24.0.0
   KTX_VENDOR: "EpieiKeia216 "
-  KTX_TARGETS: AArch64
+  KTX_TARGETS: "AArch64;ARM"
   KTX_JOBS: "4"
   # -march=x86-64-v3 is Haswell+ (AVX2), which covers the i5-7200U target and
   # every GitHub runner. -mtune is pinned to skylake instead of native so the
@@ -246,26 +246,30 @@ jobs:
           cd "$KERNEL_DIR"
           chmod +x "$GITHUB_WORKSPACE"/iclang/bin/*
           CC="$GITHUB_WORKSPACE/iclang/bin/clang-24"
+          # Pass lld as LD so CONFIG_LD_IS_LLD=y: that is what enables
+          # CONFIG_COMPAT_VDSO (and therefore the arm32 vdso32 build) in this
+          # kernel. LD_COMPAT then reuses the same lld.
+          LD="$GITHUB_WORKSPACE/iclang/bin/lld"
           "$CC" --version | head -3
           cfg="${KERNEL_DEFCONFIG:-}"
           if [ -z "$cfg" ]; then
             if [ -f arch/arm64/configs/selene_defconfig ]; then cfg=selene_defconfig; else cfg=defconfig; fi
           fi
           echo "defconfig: $cfg"
-          make ARCH=arm64 CC="$CC" HOSTCC=gcc CROSS_COMPILE=aarch64-linux-gnu- "$cfg"
+          make ARCH=arm64 CC="$CC" LD="$LD" HOSTCC=gcc CROSS_COMPILE=aarch64-linux-gnu- "$cfg"
 
-          # No LTO: full backend pipeline in clang, no lld needed here.
+          # No LTO: full backend pipeline in clang, no lld needed for codegen.
           if grep -q '^CONFIG_LTO_CLANG=y' .config; then
             ./scripts/config --file .config -d LTO_CLANG -d THINLTO -e LTO_NONE
           fi
           # Only counter data matters here: a clang two years newer than the
           # kernel must not fail the run on a new -Werror diagnostic.
           ./scripts/config --file .config -d WERROR
-          make ARCH=arm64 CC="$CC" HOSTCC=gcc CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+          make ARCH=arm64 CC="$CC" LD="$LD" HOSTCC=gcc CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
 
           mkdir -p "$PROFILE_DIR"
           LLVM_PROFILE_FILE="$PROFILE_DIR/default_%m.profraw" \
-            make ARCH=arm64 CC="$CC" HOSTCC=gcc CROSS_COMPILE=aarch64-linux-gnu- -j"$KTX_JOBS"
+            make ARCH=arm64 CC="$CC" LD="$LD" HOSTCC=gcc CROSS_COMPILE=aarch64-linux-gnu- -j"$KTX_JOBS"
 
           n=$(find "$PROFILE_DIR" -name '*.profraw' | wc -l)
           echo "raw profiles: $n"

@@ -118,6 +118,17 @@ log "  resource dir: ${resdir#$BUILD/}"
 mkdir -p "$stage/lib/clang"
 cp -a "$resdir" "$stage/lib/clang/"
 
+# Repro kit: the scripts that produced this toolchain and the notes that
+# explain it travel with it, so no kernel checkout or repo clone is needed to
+# rebuild or audit a release.
+log "bundling build scripts and notes"
+mkdir -p "$stage/scripts"
+cp -a scripts/*.sh "$stage/scripts/"
+[[ -f _ci/env.sh ]] && cp -a _ci/env.sh "$stage/scripts/env.sh"
+for doc in CHANGELOG.md BUILD.md; do
+  [[ -f "$doc" ]] && cp -a "$doc" "$stage/$doc"
+done
+
 # Provenance, and keep the layout build.sh expects.
 cat > "$stage/BASE_VERSION" <<EOF
 name: $NAME
@@ -125,7 +136,7 @@ release: $DATE
 tarball: $name
 vendor: ${KTX_VENDOR:-KTI-SKAGARA}
 llvm_commit: ${KTX_LLVM_SHA:-unknown}
-installed: $(date -I)
+installed: ${DATE:0:4}-${DATE:4:2}-${DATE:6:2}
 EOF
 
 # Symlink farm: some kernel scripts call $CROSS_COMPILE-prefixed names.

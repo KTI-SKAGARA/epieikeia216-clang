@@ -19,7 +19,7 @@ set -gx KTX_VENDOR "EpieiKeia216 "
 set -gx KTX_SLUG   "epieikeia216"
 set -gx KTX_LLVM_SHA "bb87bbedb513c7cc9f3a8c058adc00154181cca1"
 set -gx KTX_LLVM_VER "24.0.0"
-set -gx KTX_TARGETS  "AArch64"
+set -gx KTX_TARGETS  "AArch64;ARM"
 set -gx KTX_JOBS     (nproc)
 
 # Where the kernels live and where builds are staged.

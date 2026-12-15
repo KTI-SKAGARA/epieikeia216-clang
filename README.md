@@ -5,7 +5,7 @@ commit `a9d64fda9b`, for KTI-SKAGARA's Android kernels (arm64, 4.14 and 4.19).
 
 ```
 $ clang --version
-EpieiKeia216 clang version 24.0.0 (https://github.com/llvm/llvm-project a9d64fda9b...)
+EpieiKeia216 clang version 24.0.0git (https://github.com/llvm/llvm-project.git a9d64fda9b...)
 ```
 
 Only the AArch64 backend is built, and `aarch64-linux-gnu` is the default target

@@ -134,6 +134,16 @@ KTX_LLVM_SHA=bb87bbedb513c7cc9f3a8c058adc00154181cca1 KTX_DATE=20261215 \
   bash scripts/package.sh "$PWD/llvm-build" "$PWD/dist"
 ```
 
+## Verify
+
+```
+bash scripts/verify.sh /path/to/toolchain
+```
+
+Checks the banner (vendor + base commit), that the `aarch64` and `arm`
+backends are present, smoke-compiles one file per target, runs every host
+tool, and checks the resource dir. It never touches a kernel checkout.
+
 ## Why the profile is not passed to kernel compiles
 
 `clang.profdata` describes the instrumented clang binary. `-fprofile-use` only

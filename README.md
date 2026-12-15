@@ -21,8 +21,13 @@ which also keeps MLIR out of the build.
 tar -xf epieikeia216-clang-24.0.0-<date>.tar.gz -C toolchains/
 ```
 
-The tarball also ships `scripts/` (the exact build/package commands) and
-`CHANGELOG.md` + `BUILD.md`, so a release can be rebuilt without this repo.
+The tarball also ships `scripts/` (the exact build/package/verify commands),
+`patches/`, and `CHANGELOG.md` + `BUILD.md`, so a release can be rebuilt and
+checked without this repo:
+
+```bash
+bash scripts/verify.sh /path/to/toolchain
+```
 
 The `bin/` directory needs to be on `PATH`. It contains `clang`, `ld.lld`,
 `llvm-ar`, `llvm-nm`, `llvm-objcopy` and friends, sharing LLVM's usual symlink

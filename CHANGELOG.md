@@ -22,8 +22,8 @@ Changes since `24.0.0-20261205`:
   `CONFIG_COMPAT_VDSO=y`; the corpus therefore covers the AArch64 and ARM
   frontend/backend paths the toolchain is shipped for. LTO is disabled during
   profiling so the optimizer runs inside clang, not lld.
-- **Reproducibility kit**: `scripts/`, `BUILD.md` and this changelog are inside
-  the tarball.
+- **Reproducibility kit**: `scripts/` (including `verify.sh`), `patches/`,
+  `BUILD.md` and this changelog are inside the tarball.
 - `BASE_VERSION` `installed:` now follows the release date (`KTX_DATE`) instead
   of the packaging machine's clock.
 

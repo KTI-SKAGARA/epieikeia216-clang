@@ -28,6 +28,10 @@
 #   env: KTX_JOBS (default nproc), KTX_ROOT
 set -uo pipefail
 
+# The scripts ship inside the tarball too, so derive the patch/script locations
+# from this file rather than assuming a checkout path.
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PATCHDIR="$REPO/patches"
 ROOT="${KTX_ROOT:-/home/naidra/Projects/Kernel}"
 SRC="$ROOT/llvm/llvm-project"
 B1="$ROOT/llvm/pgo-instr"
@@ -73,11 +77,13 @@ stage_src() {
   [[ "$actual" == "$SHA" ]] || die "source HEAD $actual != $SHA"
   info "source: $SHA"
 
-  for p in "$ROOT"/toolchains/llvm-clang/patches/*.patch; do
+  for p in "$PATCHDIR"/*.patch; do
     [[ -e "$p" ]] || continue
     if git -C "$SRC" apply --check "$p" 2>/dev/null; then
       log "apply $(basename "$p")"
       git -C "$SRC" apply "$p"
+    else
+      log "skip $(basename "$p") (already applied or conflict)"
     fi
   done
 }
@@ -213,7 +219,7 @@ stage_verify() {
   log "package with:"
   cat <<EOF
   KTX_ROOT=$ROOT KTX_LLVM_BUILD=$B2 KTX_NAME="$VENDOR" KTX_SLUG=epieikeia216 \\
-    bash $ROOT/toolchains/llvm-clang/scripts/package.sh "$B2" "$ROOT/prebuilt"
+    bash "$REPO/scripts/package.sh" "$B2" "$ROOT/prebuilt"
 EOF
 }
 

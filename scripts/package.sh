@@ -7,6 +7,7 @@
 # Output: <out>/<slug>-clang-<ver>-<date>.tar.gz  + SHA256SUMS
 set -euo pipefail
 
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ROOT="${KTX_ROOT:-/home/naidra/Projects/Kernel}"
 BUILD="${1:-${KTX_LLVM_BUILD:-$ROOT/llvm/llvm-build}}"
 OUT="${2:-${KTX_PREBUILT:-$ROOT/prebuilt}}"
@@ -121,13 +122,15 @@ cp -a "$resdir" "$stage/lib/clang/"
 # Repro kit: the scripts that produced this toolchain and the notes that
 # explain it travel with it, so no kernel checkout or repo clone is needed to
 # rebuild or audit a release.
-log "bundling build scripts and notes"
+log "bundling build scripts, patches and notes"
 mkdir -p "$stage/scripts"
-cp -a scripts/*.sh "$stage/scripts/"
-[[ -f _ci/env.sh ]] && cp -a _ci/env.sh "$stage/scripts/env.sh"
+cp -a "$HERE"/scripts/*.sh "$stage/scripts/"
+[[ -f "$HERE/_ci/env.sh" ]] && cp -a "$HERE/_ci/env.sh" "$stage/scripts/env.sh"
+[[ -d "$HERE/patches" ]] && cp -a "$HERE/patches" "$stage/patches"
 for doc in CHANGELOG.md BUILD.md; do
-  [[ -f "$doc" ]] && cp -a "$doc" "$stage/$doc"
+  [[ -f "$HERE/$doc" ]] && cp -a "$HERE/$doc" "$stage/$doc"
 done
+chmod +x "$stage"/scripts/*.sh
 
 # Provenance, and keep the layout build.sh expects.
 cat > "$stage/BASE_VERSION" <<EOF
